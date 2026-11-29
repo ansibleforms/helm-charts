@@ -1489,13 +1489,13 @@ jobs:
           sql() {
             for i in $(seq 1 24); do
               if out="$(kubectl -n generated exec deploy/generated-mysql -- sh -c \
-                   "MYSQL_PWD=\"\$MYSQL_ROOT_PASSWORD\" mysql -uroot -N -e '$1'" 2>/dev/null)"; then
+                   "MYSQL_PWD=\"\$MYSQL_ROOT_PASSWORD\" mysql -h 127.0.0.1 --protocol=TCP -uroot -N -e '$1'" 2>/tmp/sql.err)"; then
                 printf '%s\n' "$out"
                 return 0
               fi
               sleep 5
             done
-            echo "::error::MySQL never answered: $1"
+            echo "::error::MySQL never answered: $1 ($(tail -1 /tmp/sql.err))"
             return 1
           }
           volumes_before="$(volumes)"
