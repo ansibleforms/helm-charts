@@ -696,6 +696,12 @@ create, follow, stop and delete those pods. The jobs' pods take the release's
 `imagePullSecrets`, and a namespace that enforces the restricted Pod Security Standard takes
 them from Runner 7.9.0 on.
 
+**What a pod per job gives, and what it doesn't yet.** Every job starts from a clean container, and from
+AnsibleForms 7.9.0 a form can name the image its jobs run in (`executionEnvironment`). A job's pod mounts no
+volume: its playbook sees the files the job brings and what its image holds, not a volume's SSH key or vars
+files. Keep those in the image or give them as the form's credentials. The RTE in the server pod stays the
+chart's default; a pod per job becomes the default in AnsibleForms 8.0.0.
+
 **Approval.** Without a join token the runner asks to join and waits: approve it under
 Connections > Runners, where the bell in the header counts the runners waiting. Its log
 shows the token's fingerprint to compare before approving. For an unattended install make a
