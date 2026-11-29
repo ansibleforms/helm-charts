@@ -54,9 +54,12 @@ values.yaml itself and in the [README](README.md).
 | containers.rte.extraEnv | list | `[]` | Extra env entries for the RTE, written after the generated ones so they win. |
 | containers.rte.extraEnvFrom | list | `[]` | ConfigMaps or Secrets injected as environment into the RTE. |
 | containers.rte.extraVolumeMounts | list | `[]` | Extra volume mounts for the RTE. |
-| containers.rte.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-full:7.8.0"` | AnsibleForms RTE image. Keep it on the app's release, or one with the same RTE contract. |
+| containers.rte.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-full:7.8.0"` | The image the jobs run in (the Go Runner's RTE_IMAGE), or the Node.js RTE's own. Keep it on the app's release. |
 | containers.rte.imagePullPolicy | string | `"IfNotPresent"` | RTE image pull policy. |
 | containers.rte.liveness | object | `{"failureThreshold":3,"periodSeconds":30,"timeoutSeconds":5}` | RTE liveness probe (HTTP /live). |
+| containers.rte.podPerJob.enabled | bool | `true` | true runs the Go Runner, each job in a pod of its own; false the RTE in Node.js, every job in its container. |
+| containers.rte.podPerJob.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-runner:7.8.0"` | The Go Runner's image, copied into each job's pod too. Keep it on the app's release. |
+| containers.rte.podPerJob.mounts | list | `[]` | Paths of the RTE container mounted into every job's pod (RTE_JOB_MOUNTS). Empty: none. |
 | containers.rte.port | int | `8000` | Port the RTE listens on inside the pod. Any free port above 1024. |
 | containers.rte.resources | object | `{"limits":{"cpu":"2","memory":"2048Mi"},"requests":{"cpu":"250m","memory":"256Mi"}}` | RTE resources. |
 | containers.rte.runnerName | string | `"rte"` | Name of the runner the seed creates. |
@@ -122,8 +125,6 @@ values.yaml itself and in the [README](README.md).
 | runner.enabled | bool | `false` | true installs only an RTE (a Runner) that dials an AnsibleForms app elsewhere: no app, no database, no ingress. |
 | runner.joinToken | string | `""` | A join token made with the app's API (POST /api/v2/runner/jointoken), used on the first start to be approved at once. Empty: it waits for an admin's approval. |
 | runner.name | string | `""` | The runner name it joins as (RTE_NAME). Empty: the release name. |
-| runner.podPerJob.enabled | bool | `false` | true runs the Go Runner, a pod per job. Runner mode only. |
-| runner.podPerJob.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-runner:7.8.0"` | The Go Runner's image, copied into each job's pod too. Keep it on the app's release. |
 | secrets.existingSecret | string | `""` | Use this existing Secret instead of creating one. Needs DB_USER, DB_PASSWORD, ENCRYPTION_SECRET, ADMIN_USERNAME, ADMIN_PASSWORD. |
 | secrets.generate | bool | `false` | Generate missing credentials on install and keep them on upgrades. Refuses to run under helm template. |
 | services.mysql.annotations | object | `{}` | Annotations on the MySQL Service. |

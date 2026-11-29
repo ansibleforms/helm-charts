@@ -1,0 +1,21 @@
+---
+# A path of the Go Runner's mounts that is not absolute. RTE_JOB_MOUNTS takes absolute paths
+# only, and the Runner would refuse it at its first job, so the chart refuses it first.
+applications:
+  mysql:
+    password: ci-not-a-real-password
+    user: root
+  server:
+    env:
+      ADMIN_PASSWORD: ci-not-a-real-password
+      ENCRYPTION_SECRET: ci-not-a-real-secret
+      ACCESS_TOKEN_SECRET: ci-not-a-real-session-key
+  rte:
+    token: ci-not-a-real-rte-token
+
+containers:
+  rte:
+    podPerJob:
+      mounts:
+        - path: persistent/vars
+          mountPath: /vars

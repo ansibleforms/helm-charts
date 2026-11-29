@@ -1,0 +1,43 @@
+---
+# The Go Runner's mounts: paths of the RTE container mounted into every job's pod, one on the
+# app's volume, one on a Secret of extraVolumes, read-only and read-write, with a pull secret
+# the jobs' pods take too.
+applications:
+  mysql:
+    password: ci-not-a-real-password
+    user: root
+  server:
+    env:
+      HTTPS: 0
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: ci-not-a-real-password
+      ENCRYPTION_SECRET: ci-not-a-real-secret
+      # the session key and the RTE token: lint and template have no cluster to read
+      # them back from, and the chart refuses to generate them there
+      ACCESS_TOKEN_SECRET: ci-not-a-real-session-key
+  rte:
+    token: ci-not-a-real-rte-token
+
+imagePullSecrets:
+  - name: regcred
+
+containers:
+  rte:
+    podPerJob:
+      mounts:
+        - path: /home/node/.ssh
+          mountPath: /home/node/.ssh
+        - path: /app/dist/persistent/vars
+          mountPath: /vars
+          readWrite: true
+        - path: /etc/ansible-vault
+          mountPath: /etc/ansible-vault
+    extraVolumeMounts:
+      - name: vault-password
+        mountPath: /etc/ansible-vault
+        readOnly: true
+
+extraVolumes:
+  - name: vault-password
+    secret:
+      secretName: ansible-vault-password

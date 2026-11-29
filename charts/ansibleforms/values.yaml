@@ -63,14 +63,17 @@ imagePullSecrets: []
 # What it renders: one Deployment, <release>-rte, a PVC for its spool and job files
 # (<release>-rte-pvc, sized and classed by storages.server), the <release>-keys Secret
 # holding its RTE_TOKEN (generated once and kept, as for the RTE in the server pod, or
-# containers.rte.existingTokenSecret) and the join token, a NetworkPolicy with
-# networkPolicy.enabled, and a helm test that the app answers from the namespace. No app,
+# containers.rte.existingTokenSecret) and the join token, with the Go Runner its
+# ServiceAccount, Role and RoleBinding, a NetworkPolicy with networkPolicy.enabled, and a
+# helm test that the app answers from the namespace. No app,
 # no MySQL, no Service, no Ingress, no config seed. Every other value of the app is ignored.
 #
 # The container is configured as the RTE in the server pod is: containers.rte (image,
-# resources, probes, extraEnv, extraEnvFrom, extraVolumeMounts) and applications.rte.env
-# (HTTPS_PROXY, NO_PROXY, NODE_EXTRA_CA_CERTS, RTE_MAX_JOBS and so on). The pod takes its
-# scheduling, pull secrets, service account and security context from containers.server.
+# podPerJob, resources, probes, extraEnv, extraEnvFrom, extraVolumeMounts) and
+# applications.rte.env (HTTPS_PROXY, NO_PROXY, NODE_EXTRA_CA_CERTS, RTE_MAX_JOBS and so on).
+# By default it is the Go Runner, which runs each job in a pod of its own (see
+# containers.rte.podPerJob). The pod takes its scheduling, pull secrets, service account and
+# security context from containers.server.
 #
 # Approval: the first time it joins, an app that does not know it holds it as waiting
 # until an admin approves it under Connections > Runners. A join token made with the app's
@@ -100,18 +103,6 @@ runner:
   # With true, a private CA is named through NODE_EXTRA_CA_CERTS in applications.rte.env.
   # -- false accepts the app's self-signed certificate (APP_TLS_VERIFY=0), inside one trusted network only.
   appTlsVerify: true
-  # The RTE Runner written in Go (ansibleforms/runner) instead of the RTE in Node.js: it runs
-  # each job in a pod of its own, in the release's namespace, from containers.rte.image (its
-  # RTE_IMAGE), so the runner's pod stays small and a job gets a clean container. The chart
-  # adds a ServiceAccount (<release>-rte, unless containers.server.serviceAccountName names
-  # one), and a Role and RoleBinding letting it create, follow, stop and delete those pods.
-  # The jobs' pods take the release's imagePullSecrets. A namespace that enforces the
-  # restricted Pod Security Standard takes them from Runner 7.9.0 on.
-  podPerJob:
-    # -- true runs the Go Runner, a pod per job. Runner mode only.
-    enabled: false
-    # -- The Go Runner's image, copied into each job's pod too. Keep it on the app's release.
-    image: ghcr.io/ansibleforms/ansibleforms-rte-runner:7.8.0
 
 # ==============================================================================
 # MYSQL DEPLOYMENT
@@ -211,8 +202,8 @@ applications:
 
   # RTE CONFIGURATION
   # AnsibleForms 7 runs no playbook itself: every playbook runs on an RTE (runtime
-  # environment), the same server started with AF_ROLE=rte. The chart runs one next to the
-  # app, in the server pod (see containers.rte).
+  # environment). The chart runs one next to the app, in the server pod (see containers.rte):
+  # the Go Runner by default, or the RTE in Node.js, the app's server started with AF_ROLE=rte.
   rte:
     # The token the app signs in to the RTE's socket with, at least 16 characters. Left
     # empty, the chart generates one on the first install and keeps it in the
@@ -613,13 +604,17 @@ containers:
 # ~~~~
 
   # The RTE, the runtime environment that runs the playbooks. It is a second container in
-  # the server pod rather than a Deployment of its own: it needs the app's volume (the
-  # playbooks, repositories, uploads and SSH key), and the volume is ReadWriteOnce. The app
-  # dials it on 127.0.0.1 and keeps one WebSocket open (inbound): the RTE gets no database
-  # settings. No Service publishes its port, but it listens on the pod's address like any
-  # container, so other pods can reach it there: its socket needs the token, /live and
-  # /ready answer anybody, and /metrics only with METRICS_TOKEN.
+  # the server pod rather than a Deployment of its own: it sits beside the app's volume, which
+  # is ReadWriteOnce. The app dials it on 127.0.0.1 and keeps one WebSocket open (inbound):
+  # the RTE gets no database settings. No Service publishes its port, but it listens on the
+  # pod's address like any container, so other pods can reach it there: its socket needs the
+  # token, /live and /ready answer anybody, and /metrics only with METRICS_TOKEN.
   # networkPolicy.server keeps other pods to the app's port.
+  #
+  # By default it is the Go Runner, which runs each job in a pod of its own from image
+  # (podPerJob below). With podPerJob.enabled false it is the RTE in Node.js, image itself,
+  # which runs every job in its own container and takes the job's files from the app's
+  # volume (playbooks, repositories, uploads and the SSH key).
   #
   # The image is where your playbooks' dependencies live: collections, Python libraries,
   # ansible.cfg. The app publishes the RTE in layers: ansibleforms-rte-full (the default),
@@ -628,12 +623,49 @@ containers:
   rte:
     # -- Run the RTE next to the app. Without it, playbook forms need a runner added by hand.
     enabled: true
-    # -- AnsibleForms RTE image. Keep it on the app's release, or one with the same RTE contract.
+    # -- The image the jobs run in (the Go Runner's RTE_IMAGE), or the Node.js RTE's own. Keep it on the app's release.
     image: ghcr.io/ansibleforms/ansibleforms-rte-full:7.8.0
     # -- RTE image pull policy.
     imagePullPolicy: IfNotPresent
     # -- Port the RTE listens on inside the pod. Any free port above 1024.
     port: 8000
+
+    # A pod per job, as AWX runs its jobs. The container is the RTE Runner written in Go
+    # (ansibleforms/runner, podPerJob.image). It runs each job in a pod of its own, in the
+    # release's namespace, from image above (its RTE_IMAGE), and streams the job's files to
+    # it, so a job starts from a clean container and needs no shared volume. The same goes
+    # for runner mode (runner.enabled).
+    #
+    # The chart adds a ServiceAccount, <release>-rte (unless containers.server.serviceAccountName
+    # names one), and a Role and RoleBinding letting it create, follow, stop and delete those
+    # pods and read the claims of its volumes. In the server pod only the RTE container gets
+    # the service account's token, the app none. The jobs' pods take the release's
+    # imagePullSecrets. A namespace that enforces the restricted Pod Security Standard takes
+    # them from Runner 7.9.0 on.
+    #
+    # false runs the RTE in Node.js, image itself, exactly as before: every job runs in the
+    # RTE's container, on the app's volume in the server pod, and no RBAC is rendered.
+    podPerJob:
+      # -- true runs the Go Runner, each job in a pod of its own; false the RTE in Node.js, every job in its container.
+      enabled: true
+      # -- The Go Runner's image, copied into each job's pod too. Keep it on the app's release.
+      image: ghcr.io/ansibleforms/ansibleforms-rte-runner:7.8.0
+      # A job's pod mounts no volume by default: its playbook sees the files the job brings
+      # (the playbook, its repository, its inventory) and what image holds. mounts gives every
+      # job's pod a path of the RTE container (RTE_JOB_MOUNTS, from Runner 7.9.0 on): one on
+      # the app's volume (/app/dist/persistent, /home/node/.ssh) or the runner's in runner mode
+      # (/app/dist/persistent), or on a Secret or ConfigMap of extraVolumes mounted into it
+      # with extraVolumeMounts. Read-only unless readWrite.
+      #
+      # A claim that is only ReadWriteOnce, as storages.server.accessMode may be, pins every
+      # job's pod to the node of the RTE's pod. ReadWriteMany lets them run on any node.
+      # -- Paths of the RTE container mounted into every job's pod (RTE_JOB_MOUNTS). Empty: none.
+      mounts: []
+      #   - path: /home/node/.ssh          # in the RTE container, on one of its volumes
+      #     mountPath: /home/node/.ssh     # in each job's pod
+      #   - path: /app/dist/persistent/vars
+      #     mountPath: /vars
+      #     readWrite: true
 
     # The chart registers the RTE with the app through a config seed: an RTE credential with
     # the token and http://127.0.0.1:<port>, and a runner named after runnerName, type rte,
@@ -656,7 +688,9 @@ containers:
     # -- Key of the token in existingTokenSecret.
     existingTokenSecretKey: RTE_TOKEN
 
-    # A playbook runs here, not in the app, so this is the container that needs room.
+    # The RTE in Node.js runs every playbook in this container, so it needs room. The Go
+    # Runner needs far less: its jobs run in their own pods, which ask for no resources and
+    # so take the namespace's LimitRange defaults, if any.
     # -- RTE resources.
     resources:
       limits:

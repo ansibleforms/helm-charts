@@ -94,24 +94,6 @@
             "integer",
             "string"
           ]
-        },
-        "podPerJob": {
-          "description": "The Go Runner, running each job in a pod of its own (runner mode only).",
-          "type": [
-            "object",
-            "null"
-          ],
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            },
-            "image": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
         }
       }
     },
@@ -964,6 +946,58 @@
               ],
               "minimum": 1025,
               "maximum": 65535
+            },
+            "podPerJob": {
+              "description": "The Go Runner, running each job in a pod of its own (RTE_ENGINE=kubernetes), in the server pod and in runner mode. false runs the RTE in Node.js.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "enabled": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "image": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "mounts": {
+                  "description": "Paths of the RTE container mounted into every job's pod (RTE_JOB_MOUNTS).",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "path",
+                      "mountPath"
+                    ],
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "pattern": "^/[^,:]*$"
+                      },
+                      "mountPath": {
+                        "type": "string",
+                        "pattern": "^/[^,:]*$"
+                      },
+                      "readWrite": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
             },
             "seedRunner": {
               "type": [

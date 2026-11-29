@@ -1,8 +1,14 @@
 {{- if eq (include "ansibleforms.runner.enabled" .) "true" }}
 {{- $runnerName := include "ansibleforms.runner.name" . }}
 {{- $joinToken := dig "joinToken" "" (.Values.runner | default dict) }}
+{{- if eq (include "ansibleforms.rte.podPerJob" .) "true" }}
+An AnsibleForms Runner (the Go Runner, {{ dig "rte" "podPerJob" "image" "" (.Values.containers | default dict) }}) is installed
+as {{ .Release.Name }} in namespace {{ .Release.Namespace }}. It runs no app, no database and no ingress.
+It runs each job in a pod of its own in this namespace, from {{ dig "rte" "image" "" (.Values.containers | default dict) }}.
+{{- else }}
 An AnsibleForms Runner (an RTE on its own, {{ dig "rte" "image" "" (.Values.containers | default dict) }}) is installed
 as {{ .Release.Name }} in namespace {{ .Release.Namespace }}. It runs no app, no database and no ingress.
+{{- end }}
 
 Where it dials
 
@@ -128,7 +134,12 @@ About ENCRYPTION_SECRET
 {{- if eq (include "ansibleforms.rte.enabled" .) "true" }}
 Running playbooks
 
+{{- if eq (include "ansibleforms.rte.podPerJob" .) "true" }}
+  Playbooks run on the Go Runner in the server pod ({{ dig "rte" "podPerJob" "image" "" (.Values.containers | default dict) }}),
+  each job in a pod of its own in this namespace, from {{ dig "rte" "image" "" (.Values.containers | default dict) }}.
+{{- else }}
   Playbooks run on the RTE in the server pod ({{ dig "rte" "image" "" (.Values.containers | default dict) }}).
+{{- end }}
   The app dials it on {{ include "ansibleforms.rte.url" . }} and keeps one WebSocket open (inbound).
 {{- if eq (include "ansibleforms.rte.seedEnabled" .) "true" }}
   The chart registered it as the default runner, "{{ dig "rte" "runnerName" "rte" (.Values.containers | default dict) }}", under Connections > Runners.

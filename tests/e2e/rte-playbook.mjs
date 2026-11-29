@@ -1,7 +1,8 @@
 // Runs inside the server container of a release: proves a playbook form really runs on the
-// RTE the chart puts in the pod. It writes a form and a playbook to the shared volume, signs
-// in as the admin, checks the runner the chart's seed registered, launches the form and
-// waits for the job. The output must come back from the RTE.
+// RTE the chart puts in the pod, the Go Runner (each job in a pod of its own, sent its files)
+// or the RTE in Node.js. It writes a form and a playbook to the app's volume, signs in as the
+// admin, checks the runner the chart's seed registered, launches the form and waits for the
+// job. The output must come back from the RTE.
 //
 //   kubectl cp tests/e2e/rte-playbook.mjs <pod>:/tmp/rte-playbook.mjs -c server
 //   kubectl exec <pod> -c server -- node /tmp/rte-playbook.mjs
