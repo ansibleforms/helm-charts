@@ -105,6 +105,117 @@ runner:
   appTlsVerify: true
 
 # ==============================================================================
+# BUILDER MODE
+# ==============================================================================
+# With builder.enabled the chart installs only the RTE builder (ansibleforms/builder): it
+# dials an AnsibleForms app installed elsewhere and keeps one WebSocket open to it, as a
+# Runner in runner mode does, builds the RTE images the app's Designer defines with BuildKit,
+# and pushes them to their registry. It needs no database, no encryption key and no inbound
+# port: only its way out to the app's address and to the registries.
+#
+# What it renders: one Deployment, <release>-builder, a PVC for its spool, its builds' files
+# and its buildkitd's cache (<release>-builder-pvc, builder.storage), the <release>-keys
+# Secret holding its RTE_TOKEN (generated once and kept, or builder.existingTokenSecret) and
+# the join token, a NetworkPolicy with networkPolicy.enabled, and a helm test that the app
+# answers from the namespace. No app, no MySQL, no RTE, no Service, no Ingress. Every other
+# value of the app is ignored. runner.enabled and builder.enabled are one release each.
+#
+# Pod Security: it builds with a rootless buildkitd of its own, which makes user namespaces.
+# Its pod runs as uid 1000 with seccomp and AppArmor Unconfined, privilege escalation allowed
+# and SETUID and SETGID kept for newuidmap: neither restricted nor baseline admits that, so
+# its namespace has to be privileged. With buildkitHost it builds on another BuildKit and
+# runs as restricted asks.
+#
+# Approval: as a Runner's, under Connections > Builders, or at once with a join token made
+# with the app's API, POST /api/v2/runner/jointoken (builder.joinToken).
+#
+#   helm install builder1 ansibleforms/ansibleforms --namespace builders --create-namespace \
+#     --set builder.enabled=true \
+#     --set builder.appUrl=https://forms.example.com \
+#     --set builder.joinToken=afj_...
+builder:
+  # -- true installs only the RTE builder, dialing an AnsibleForms app elsewhere: no app, no database, no ingress.
+  enabled: false
+  # The address with its BASE_URL if the app has one (CONTROLLER_URL).
+  # -- The app's address as people open it (https://forms.example.com). Required with builder.enabled.
+  appUrl: ""
+  # The app knows the builder by this name, so it has to stay the same across restarts.
+  # Letters, digits and . _ - : @ only.
+  # -- The builder name it joins as (RTE_NAME). Empty: the release name.
+  name: ""
+  # Read on the first start only, like runner.joinToken; make it single-use (maxUses 1).
+  # -- A join token made with the app's API (POST /api/v2/runner/jointoken), approving it at once. Empty: it waits for an admin.
+  joinToken: ""
+  # With true, a private CA is named through NODE_EXTRA_CA_CERTS in env.
+  # -- false accepts the app's self-signed certificate (CONTROLLER_TLS_VERIFY=0), inside one trusted network only.
+  appTlsVerify: true
+  # Under helm template, Argo CD and Flux the chart cannot read a generated token back,
+  # so it refuses to generate one there: set token or existingTokenSecret.
+  # -- Its own token (RTE_TOKEN), 16 characters or more. Empty: generated once and kept in <release>-keys.
+  token: ""
+  # -- Existing Secret holding its token. Empty uses the <release>-keys Secret.
+  existingTokenSecret: ""
+  # -- Key of the token in existingTokenSecret.
+  existingTokenSecretKey: RTE_TOKEN
+  # Empty, it starts a rootless buildkitd of its own, which needs the relaxed pod security
+  # described above. A BuildKit it reaches instead (tcp://buildkitd:1234) lets it run as
+  # the restricted Pod Security Standard asks.
+  # -- Another BuildKit to build with (BUILDKIT_HOST). Empty: its own rootless buildkitd.
+  buildkitHost: ""
+  # -- The builder's image. Keep it on the app's release.
+  image: ghcr.io/ansibleforms/ansibleforms-rte-builder:7.8.0
+  # -- Builder image pull policy.
+  imagePullPolicy: IfNotPresent
+  # -- Builder environment (HTTPS_PROXY, NO_PROXY, NODE_EXTRA_CA_CERTS, LOG_LEVEL), as name: value.
+  env: {}
+  # Building runs in this container, through buildkitd: give it room.
+  # -- Builder resources.
+  resources:
+    limits:
+      cpu: '4'
+      memory: 8Gi
+    requests:
+      cpu: 500m
+      memory: 1Gi
+  # ReadWriteOnce: buildkitd's overlay snapshots want a block or local volume, not NFS.
+  storage:
+    # -- StorageClass for the builder's volume. Empty uses the cluster default.
+    className: ''
+    # -- Size of the builder's volume: its spool, its builds' files and buildkitd's cache.
+    size: 50Gi
+    # -- Access mode of the builder's volume.
+    accessMode: ReadWriteOnce
+  # -- Builder startup probe (HTTP /live); failureThreshold x periodSeconds is the budget.
+  startup:
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 60
+  # -- Builder liveness probe (HTTP /live).
+  liveness:
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+  # -- Extra env entries for the builder, written after the generated ones so they win.
+  extraEnv: []
+  # -- ConfigMaps or Secrets injected as environment into the builder.
+  extraEnvFrom: []
+  # -- Extra volume mounts for the builder, of the volumes in extraVolumes (a CA certificate).
+  extraVolumeMounts: []
+  # -- Extra labels on the builder's pod.
+  podLabels: {}
+  # -- Extra annotations on the builder's pod.
+  podAnnotations: {}
+  # -- Node selector for the builder's pod.
+  nodeSelector: {}
+  # -- Tolerations for the builder's pod.
+  tolerations: []
+  # -- Affinity for the builder's pod.
+  affinity: {}
+  # -- Pull secrets for the builder's image. Empty uses imagePullSecrets.
+  imagePullSecrets: []
+
+# ==============================================================================
 # MYSQL DEPLOYMENT
 # ==============================================================================
 # Whether the chart deploys its own MySQL. Turn it off to point AnsibleForms at

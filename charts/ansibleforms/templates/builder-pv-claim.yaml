@@ -1,0 +1,32 @@
+{{- /*
+  The builder's volume, mounted at /home/node/work (BUILDER_WORK_PATH): the spool of each
+  build's log and end until the app acks them, the builds' files, and its buildkitd's state and
+  cache. On a volume, a builder that restarts sends what it had not delivered and builds again
+  from its cache.
+
+  Sized and classed by builder.storage. ReadWriteOnce by default: buildkitd's overlay
+  snapshots want a block or local volume, which NFS is not. Only in builder mode.
+*/}}
+{{- if eq (include "ansibleforms.builder.enabled" .) "true" }}
+{{- $storage := (.Values.builder | default dict).storage | default dict -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  namespace: {{ .Release.Namespace }}
+  name: {{ include "ansibleforms.builder.pvcName" . }}
+  labels:
+    {{- include "ansibleforms.builder.labels" . | nindent 4 }}
+  {{- with (include "ansibleforms.annotations" .) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  accessModes:
+    - {{ $storage.accessMode | default "ReadWriteOnce" }}
+  resources:
+    requests:
+      storage: {{ $storage.size | default "50Gi" }}
+  {{- if $storage.className }}
+  storageClassName: {{ $storage.className }}
+  {{- end }}
+{{- end }}

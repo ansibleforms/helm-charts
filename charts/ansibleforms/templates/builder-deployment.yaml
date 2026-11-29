@@ -1,0 +1,252 @@
+{{- /*
+  Builder mode (builder.enabled): the RTE builder on its own (ansibleforms/builder, the image
+  ansibleforms-rte-builder). It dials an AnsibleForms app installed elsewhere and keeps one
+  WebSocket open to it, as a Runner in runner mode does, and builds the RTE images the app's
+  Designer defines, then pushes them to their registry. It needs no database, no encryption
+  key and no inbound port, and runs no playbook.
+
+  It builds with a rootless buildkitd it starts in its own container, unless builder.buildkitHost
+  names another BuildKit. That buildkitd makes the user namespaces it builds in, which the
+  RuntimeDefault seccomp profile and the runtime's AppArmor profile refuse, and newuidmap and
+  newgidmap map its ids with the file capabilities setuid and setgid. So the pod runs with
+  seccomp and AppArmor Unconfined, privilege escalation allowed and SETUID and SETGID kept,
+  which neither the restricted nor the baseline Pod Security Standard admits: only a namespace
+  at privileged takes it. Still as uid 1000, never root, and without a privileged container.
+  With builder.buildkitHost it starts no buildkitd and runs as restricted asks.
+*/}}
+{{- if eq (include "ansibleforms.builder.enabled" .) "true" }}
+{{- include "ansibleforms.builder.validate" . }}
+{{- $builder := (.Values.builder | default dict) }}
+{{- $resources := ($builder.resources | default dict) }}
+{{- $limits := ($resources.limits | default dict) }}
+{{- $requests := ($resources.requests | default dict) }}
+{{- $startup := ($builder.startup | default dict) }}
+{{- $liveness := ($builder.liveness | default dict) }}
+{{- $port := 8000 }}
+{{- $ownBuildkit := eq (include "ansibleforms.builder.ownBuildkit" .) "true" }}
+{{- /* hasKey, not default: false is the value that matters here, and default drops it */}}
+{{- $tlsVerify := ternary (toString $builder.appTlsVerify) "true" (hasKey $builder "appTlsVerify") }}
+{{- $joinToken := toString ($builder.joinToken | default "") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ansibleforms.builder.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ansibleforms.builder.labels" . | nindent 4 }}
+  {{- with (include "ansibleforms.annotations" .) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- /*
+    One pod, and Recreate: the pod owns its volume (its spool, its builds' files and its
+    buildkitd's cache), and two builders joining under one name would take the socket from
+    each other.
+  */}}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "ansibleforms.builder.selectorLabels" . | nindent 6 }}
+
+  strategy:
+    type: Recreate
+
+  template:
+    metadata:
+      labels:
+        {{- include "ansibleforms.builder.labels" . | nindent 8 }}
+        {{- with $builder.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- /*
+        The tokens are read once, at the container's start, so a change to either one in
+        values rolls the pod. A generated token is not in values and never moves.
+      */}}
+      {{- $checksums := dict }}
+      {{- if dig "enabled" true (.Values.rollOnChange | default dict) }}
+      {{- $token := toString ($builder.token | default "") }}
+      {{- $_ := set $checksums "checksum/keys" (printf "%s|%s" $token $joinToken | sha256sum) }}
+      {{- end }}
+      {{- $podAnn := merge (dict) ($builder.podAnnotations | default dict) (.Values.commonAnnotations | default dict) $checksums }}
+      {{- with $podAnn }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- /* It calls no Kubernetes API: no service account token */}}
+      automountServiceAccountToken: false
+
+      {{- with (include "ansibleforms.podScheduling" (dict "component" $builder "root" $)) }}
+      {{- . | nindent 6 }}
+      {{- end }}
+
+      {{- /*
+        uid and gid 1000, the image's user node, and fsGroup 1000 so the volume belongs to
+        it. With its own buildkitd, seccomp and AppArmor Unconfined (see the top).
+      */}}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: {{ ternary "Unconfined" "RuntimeDefault" $ownBuildkit }}
+        {{- if $ownBuildkit }}
+        appArmorProfile:
+          type: Unconfined
+        {{- end }}
+
+      containers:
+        - name: builder
+          image: {{ $builder.image | required "builder.image is required in builder mode" }}
+          imagePullPolicy: {{ $builder.imagePullPolicy | default "IfNotPresent" }}
+
+          {{- /* Only the kubelet's probes call it: no Service publishes it */}}
+          ports:
+            - name: http
+              containerPort: {{ $port }}
+              protocol: TCP
+
+          env:
+            {{- range $key, $value := ($builder.env | default dict) }}
+            - name: {{ $key }}
+              value: "{{ $value }}"
+            {{- end }}
+
+            {{- /* After the user's env, so these cannot be overridden by accident there */}}
+            - name: PORT
+              value: {{ $port | quote }}
+
+            - name: CONTROLLER_URL
+              value: {{ include "ansibleforms.builder.appUrl" . | quote }}
+
+            - name: CONTROLLER_TLS_VERIFY
+              value: {{ ternary "0" "1" (has $tlsVerify (list "false" "0")) | quote }}
+
+            - name: RTE_NAME
+              value: {{ include "ansibleforms.builder.name" . | quote }}
+
+            {{- /* Its spool, its builds' files and its buildkitd's cache: the volume below */}}
+            - name: BUILDER_WORK_PATH
+              value: /home/node/work
+
+            {{- /* buildkitd's run files, on a volume of their own, emptied at every start */}}
+            - name: XDG_RUNTIME_DIR
+              value: /home/node/run
+
+            {{- if not $ownBuildkit }}
+            - name: BUILDKIT_HOST
+              value: {{ trim (toString $builder.buildkitHost) | quote }}
+            {{- end }}
+
+            {{- /* What it signs in with. The app keeps it once an admin or a join token approved it. */}}
+            - name: RTE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ansibleforms.builder.tokenSecretName" . }}
+                  key: {{ include "ansibleforms.builder.tokenSecretKey" . }}
+
+            {{- if $joinToken }}
+            {{- /* Read on the first join only; it may expire or be revoked afterwards */}}
+            - name: RTE_JOIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "ansibleforms.keysSecretName" . }}
+                  key: RTE_JOIN_TOKEN
+            {{- end }}
+
+            {{- with $builder.extraEnv }}
+{{ toYaml . | nindent 12 }}
+            {{- end }}
+
+          {{- with $builder.extraEnvFrom }}
+          envFrom:
+{{ toYaml . | nindent 12 }}
+          {{- end }}
+
+          resources:
+            limits:
+              cpu: {{ $limits.cpu | default "4" }}
+              memory: {{ $limits.memory | default "8Gi" }}
+            requests:
+              cpu: {{ $requests.cpu | default "500m" }}
+              memory: {{ $requests.memory | default "1Gi" }}
+
+          {{- /*
+            Its own buildkitd: privilege escalation allowed, so newuidmap and newgidmap get
+            the file capabilities they map the user namespace's ids with, and SETUID and
+            SETGID kept in the bounding set for them. Every other capability is dropped, and
+            the process itself, uid 1000, holds none. Without it, what restricted asks.
+          */}}
+          securityContext:
+            allowPrivilegeEscalation: {{ $ownBuildkit }}
+            readOnlyRootFilesystem: false
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            capabilities:
+              drop:
+                - ALL
+              {{- if $ownBuildkit }}
+              add:
+                - SETUID
+                - SETGID
+              {{- end }}
+
+          {{- /*
+            /live answers while the process runs, /ready once the app has welcomed it on the
+            socket (a builder still waiting for an admin's approval included). The startup
+            probe asks /live, so an app that is down holds the pod out of Ready without
+            restarting it; the readiness probe is what helm --wait waits for.
+          */}}
+          startupProbe:
+            httpGet:
+              path: /live
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: {{ $startup.initialDelaySeconds | default 5 }}
+            periodSeconds: {{ $startup.periodSeconds | default 5 }}
+            timeoutSeconds: {{ $startup.timeoutSeconds | default 5 }}
+            failureThreshold: {{ $startup.failureThreshold | default 60 }}
+
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+              scheme: HTTP
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: http
+              scheme: HTTP
+            periodSeconds: {{ $liveness.periodSeconds | default 30 }}
+            timeoutSeconds: {{ $liveness.timeoutSeconds | default 5 }}
+            failureThreshold: {{ $liveness.failureThreshold | default 3 }}
+
+          volumeMounts:
+            - mountPath: /home/node/work
+              name: builder-work
+            - mountPath: /home/node/run
+              name: builder-run
+            {{- with $builder.extraVolumeMounts }}
+{{ toYaml . | nindent 12 }}
+            {{- end }}
+
+      restartPolicy: Always
+
+      volumes:
+        - name: builder-work
+          persistentVolumeClaim:
+            claimName: {{ include "ansibleforms.builder.pvcName" . }}
+        - name: builder-run
+          emptyDir: {}
+
+        {{- if .Values.extraVolumes }}
+{{ toYaml .Values.extraVolumes | nindent 8 }}
+        {{- end }}
+{{- end }}

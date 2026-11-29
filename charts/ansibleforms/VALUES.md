@@ -23,6 +23,33 @@ values.yaml itself and in the [README](README.md).
 | applications.server.env.ALLOW_ENV_EDIT | int | `0` | 0 makes the settings pages read-only for environment variables, so these values stay the only source. |
 | applications.server.env.ENCRYPTION_SECRET | string | `"<ENTER_SECRET_HERE>"` | Key that encrypts stored credentials. Never change it once data exists. |
 | applications.server.env.HTTPS | int | `0` | 1 serves HTTPS on 443 with the built-in self-signed certificate, 0 serves HTTP on 80. |
+| builder.affinity | object | `{}` | Affinity for the builder's pod. |
+| builder.appTlsVerify | bool | `true` | false accepts the app's self-signed certificate (CONTROLLER_TLS_VERIFY=0), inside one trusted network only. |
+| builder.appUrl | string | `""` | The app's address as people open it (https://forms.example.com). Required with builder.enabled. |
+| builder.buildkitHost | string | `""` | Another BuildKit to build with (BUILDKIT_HOST). Empty: its own rootless buildkitd. |
+| builder.enabled | bool | `false` | true installs only the RTE builder, dialing an AnsibleForms app elsewhere: no app, no database, no ingress. |
+| builder.env | object | `{}` | Builder environment (HTTPS_PROXY, NO_PROXY, NODE_EXTRA_CA_CERTS, LOG_LEVEL), as name: value. |
+| builder.existingTokenSecret | string | `""` | Existing Secret holding its token. Empty uses the <release>-keys Secret. |
+| builder.existingTokenSecretKey | string | `"RTE_TOKEN"` | Key of the token in existingTokenSecret. |
+| builder.extraEnv | list | `[]` | Extra env entries for the builder, written after the generated ones so they win. |
+| builder.extraEnvFrom | list | `[]` | ConfigMaps or Secrets injected as environment into the builder. |
+| builder.extraVolumeMounts | list | `[]` | Extra volume mounts for the builder, of the volumes in extraVolumes (a CA certificate). |
+| builder.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-builder:7.8.0"` | The builder's image. Keep it on the app's release. |
+| builder.imagePullPolicy | string | `"IfNotPresent"` | Builder image pull policy. |
+| builder.imagePullSecrets | list | `[]` | Pull secrets for the builder's image. Empty uses imagePullSecrets. |
+| builder.joinToken | string | `""` | A join token made with the app's API (POST /api/v2/runner/jointoken), approving it at once. Empty: it waits for an admin. |
+| builder.liveness | object | `{"failureThreshold":3,"periodSeconds":30,"timeoutSeconds":5}` | Builder liveness probe (HTTP /live). |
+| builder.name | string | `""` | The builder name it joins as (RTE_NAME). Empty: the release name. |
+| builder.nodeSelector | object | `{}` | Node selector for the builder's pod. |
+| builder.podAnnotations | object | `{}` | Extra annotations on the builder's pod. |
+| builder.podLabels | object | `{}` | Extra labels on the builder's pod. |
+| builder.resources | object | `{"limits":{"cpu":"4","memory":"8Gi"},"requests":{"cpu":"500m","memory":"1Gi"}}` | Builder resources. |
+| builder.startup | object | `{"failureThreshold":60,"initialDelaySeconds":5,"periodSeconds":5,"timeoutSeconds":5}` | Builder startup probe (HTTP /live); failureThreshold x periodSeconds is the budget. |
+| builder.storage.accessMode | string | `"ReadWriteOnce"` | Access mode of the builder's volume. |
+| builder.storage.className | string | `""` | StorageClass for the builder's volume. Empty uses the cluster default. |
+| builder.storage.size | string | `"50Gi"` | Size of the builder's volume: its spool, its builds' files and buildkitd's cache. |
+| builder.token | string | `""` | Its own token (RTE_TOKEN), 16 characters or more. Empty: generated once and kept in <release>-keys. |
+| builder.tolerations | list | `[]` | Tolerations for the builder's pod. |
 | commonAnnotations | object | `{}` | Annotations added to every object and both pods. |
 | commonLabels | object | `{}` | Labels added to every object and both pods (never to a selector). |
 | containers.mysql.affinity | object | `{}` | MySQL pod affinity. |

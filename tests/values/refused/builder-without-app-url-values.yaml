@@ -1,0 +1,5 @@
+---
+# Builder mode dials an app installed elsewhere: without its address it would dial nowhere.
+builder:
+  enabled: true
+  token: ci-not-a-real-builder-token

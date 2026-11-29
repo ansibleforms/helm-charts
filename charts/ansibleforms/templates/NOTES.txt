@@ -1,4 +1,70 @@
-{{- if eq (include "ansibleforms.runner.enabled" .) "true" }}
+{{- if eq (include "ansibleforms.builder.enabled" .) "true" }}
+{{- $builderName := include "ansibleforms.builder.name" . }}
+{{- $builder := (.Values.builder | default dict) }}
+{{- $appUrl := include "ansibleforms.builder.appUrl" . }}
+The AnsibleForms RTE builder ({{ $builder.image }}) is installed as {{ .Release.Name }}
+in namespace {{ .Release.Namespace }}. It runs no app, no database, no ingress and no playbook: it builds
+the RTE images the app's Designer defines, and pushes them to their registry.
+{{- if eq (include "ansibleforms.builder.ownBuildkit" .) "true" }}
+
+  It builds with a rootless BuildKit of its own, so its pod runs with seccomp and AppArmor Unconfined:
+  a namespace enforcing the baseline or restricted Pod Security Standard refuses it. Label this one
+  pod-security.kubernetes.io/enforce=privileged, or set builder.buildkitHost to a BuildKit elsewhere.
+{{- else }}
+
+  It builds with the BuildKit at {{ trim (toString $builder.buildkitHost) }}, so its pod runs as the restricted
+  Pod Security Standard asks.
+{{- end }}
+
+Where it dials
+
+  It dials the app at {{ $appUrl }} and keeps one WebSocket open to it, joining as the
+  builder "{{ $builderName }}". Nothing has to reach it: it needs its way out to the app's address and to the
+  registries it pushes to, through HTTPS_PROXY if you set one in builder.env.
+{{- if not (hasPrefix "https://" $appUrl) }}
+  An http:// address: the socket and its token go in clear. Use the app's https address outside the cluster.
+{{- else if not (has (toString (dig "appTlsVerify" true $builder)) (list "false" "0")) }}
+  The app's certificate is checked: name a private CA with NODE_EXTRA_CA_CERTS in builder.env.
+{{- else }}
+  builder.appTlsVerify is false: it accepts any certificate the app shows. Inside one trusted network only.
+{{- end }}
+
+    kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "ansibleforms.builder.fullname" . }} -f
+
+  "dialing the controller at ..." says it is on its way. The pod is Ready once the app has welcomed it.
+
+How it gets approved
+{{ if $builder.joinToken }}
+  It presents the join token from builder.joinToken on its first start, so the app approves it at
+  once and adds the builder "{{ $builderName }}". From then on it signs in with its own token, kept in
+  the Secret below: the join token may expire or be revoked without affecting it.
+{{- else }}
+  No builder.joinToken, so it asks to join and waits for an admin: in the app, under
+  Connections > Builders, approve "{{ $builderName }}". Its log says "waiting for an admin to approve it".
+  For an unattended install, make a join token with the app's API (POST /api/v2/runner/jointoken)
+  and pass it as builder.joinToken.
+{{- end }}
+
+Seeing it in the app
+
+  Connections > Builders lists "{{ $builderName }}", online while its socket is open. The Designer's
+  RTE images are built on a builder that is online.
+
+Its token
+
+  It signs in to the app with the RTE_TOKEN in:
+
+    kubectl -n {{ .Release.Namespace }} get secret {{ include "ansibleforms.builder.tokenSecretName" . }} -o jsonpath='{.data.{{ include "ansibleforms.builder.tokenSecretKey" . }}}' | base64 -d
+
+  Keep that Secret: the app knows the builder by it. A new token is refused until an admin approves
+  the builder again.
+
+Checking it works
+
+  helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}
+
+  checks that the app at {{ $appUrl }} answers from this namespace.
+{{- else if eq (include "ansibleforms.runner.enabled" .) "true" }}
 {{- $runnerName := include "ansibleforms.runner.name" . }}
 {{- $joinToken := dig "joinToken" "" (.Values.runner | default dict) }}
 {{- if eq (include "ansibleforms.rte.podPerJob" .) "true" }}
