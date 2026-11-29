@@ -1484,9 +1484,22 @@ jobs:
             kubectl -n generated get pvc generated-mysql-pvc generated-server-pvc \
               -o jsonpath='{.items[*].spec.volumeName}'
           }
+          # Ready can come before mysqld takes connections on its socket: asked again
+          # for up to two minutes
+          sql() {
+            for i in $(seq 1 24); do
+              if out="$(kubectl -n generated exec deploy/generated-mysql -- sh -c \
+                   "MYSQL_PWD=\"\$MYSQL_ROOT_PASSWORD\" mysql -uroot -N -e '$1'" 2>/dev/null)"; then
+                printf '%s\n' "$out"
+                return 0
+              fi
+              sleep 5
+            done
+            echo "::error::MySQL never answered: $1"
+            return 1
+          }
           volumes_before="$(volumes)"
-          kubectl -n generated exec deploy/generated-mysql -- sh -c \
-            'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -e "CREATE TABLE AnsibleForms.ci_kept (v varchar(8)); INSERT INTO AnsibleForms.ci_kept VALUES (\"kept\")"'
+          sql "CREATE TABLE AnsibleForms.ci_kept (v varchar(8)); INSERT INTO AnsibleForms.ci_kept VALUES (\"kept\")"
           helm uninstall generated --namespace generated --wait
           for kind in secret/generated-secrets secret/generated-keys pvc/generated-mysql-pvc pvc/generated-server-pvc; do
             kubectl -n generated get "$kind" >/dev/null || {
@@ -1508,8 +1521,7 @@ jobs:
             echo "::error::A reinstall generated different keys in generated-keys."; exit 1; }
           [ "$(volumes)" = "$volumes_before" ] || {
             echo "::error::A reinstall got new volumes ($(volumes)), not the kept $volumes_before."; exit 1; }
-          kept="$(kubectl -n generated exec deploy/generated-mysql -- sh -c \
-            'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT v FROM AnsibleForms.ci_kept"')"
+          kept="$(sql "SELECT v FROM AnsibleForms.ci_kept")"
           [ "$kept" = "kept" ] || {
             echo "::error::The database a reinstall found is not the one kept: ${kept:-no row}."; exit 1; }
           echo "A reinstall picked the same keys, volumes and data back up."
