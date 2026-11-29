@@ -318,6 +318,123 @@ jobs:
           print("Runner mode renders the runner, its volume, its keys and its test, and nothing of the app.")
           PY
 
+      # Builder mode installs the RTE builder on its own, dialing an app installed elsewhere.
+      # Like runner mode it must render nothing of the app, and no RTE either. Its own rootless
+      # buildkitd needs seccomp and AppArmor Unconfined, privilege escalation and SETUID and
+      # SETGID for newuidmap, and nothing more; with builder.buildkitHost it needs none of it
+      # and the pod is what restricted asks. Runner mode and builder mode together are refused
+      # (tests/values/refused).
+      - name: Builder mode renders the builder and nothing of the app
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import subprocess, sys, yaml
+
+          chart = yaml.safe_load(open("Chart.yaml"))
+          def render(*args):
+              out = subprocess.run(["helm", "template", "bd", ".", *args],
+                                   capture_output=True, text=True)
+              if out.returncode:
+                  sys.exit(f"::error::Builder mode did not render with {args}:\n{out.stderr}")
+              return [d for d in yaml.safe_load_all(out.stdout) if d]
+
+          failures = []
+          bare = ["--set", "builder.enabled=true", "--set", "builder.appUrl=https://forms.example.com",
+                  "--set", "builder.token=ci-not-a-real-builder-token"]
+          cases = {
+              "test values": ["--values", "../../tests/values/builder-values.yaml"],
+              "bare": bare,
+              "own token Secret": ["--set", "builder.enabled=true", "--set", "builder.appUrl=http://forms.example.com",
+                                   "--set", "builder.existingTokenSecret=my-builder-token",
+                                   "--set", "builder.existingTokenSecretKey=token"],
+              "buildkit elsewhere": bare + ["--set", "builder.buildkitHost=tcp://buildkitd:1234"],
+          }
+          for case, args in cases.items():
+              docs = render(*args)
+              kinds = sorted(f"{d['kind']}/{d['metadata']['name']}" for d in docs)
+              print(f"{case}: {kinds}")
+              want = {"Deployment/bd-builder", "PersistentVolumeClaim/bd-builder-pvc", "Pod/bd-test-builder"}
+              if case != "own token Secret":
+                  want.add("Secret/bd-keys")
+              if case == "test values":
+                  want.add("NetworkPolicy/bd-builder")
+              if set(kinds) != want:
+                  failures.append(f"{case}: renders {kinds}, expected {sorted(want)}")
+
+              dep = next((d for d in docs if d["kind"] == "Deployment"), None)
+              if not dep:
+                  continue
+              spec = dep["spec"]
+              if spec.get("replicas") != 1 or spec["strategy"]["type"] != "Recreate":
+                  failures.append(f"{case}: replicas {spec.get('replicas')}, strategy {spec['strategy']}")
+              pod = spec["template"]["spec"]
+              if [c["name"] for c in pod["containers"]] != ["builder"]:
+                  failures.append(f"{case}: containers {[c['name'] for c in pod['containers']]}, expected only builder")
+              c = pod["containers"][0]
+              env = {e["name"]: e for e in c.get("env", [])}
+              value = lambda k: env.get(k, {}).get("value")
+              if c["image"] != f"ghcr.io/ansibleforms/ansibleforms-rte-builder:{chart['appVersion']}":
+                  failures.append(f"{case}: the builder's image is {c['image']}")
+              if pod.get("automountServiceAccountToken") is not False:
+                  failures.append(f"{case}: the builder gets a service account token")
+              for leaked in ("DB_HOST", "DB_PASSWORD", "ENCRYPTION_SECRET", "RTE_MODE", "APP_URL"):
+                  if leaked in env:
+                      failures.append(f"{case}: the builder gets {leaked}")
+              url = "http://forms.example.com" if case == "own token Secret" else (
+                  "https://forms.ci.example.com" if case == "test values" else "https://forms.example.com")
+              want_env = {"CONTROLLER_URL": url, "BUILDER_WORK_PATH": "/home/node/work", "PORT": "8000",
+                          "RTE_NAME": "ci-builder" if case == "test values" else "bd",
+                          "CONTROLLER_TLS_VERIFY": "0" if case == "test values" else "1"}
+              if case == "test values":
+                  want_env["LOG_LEVEL"] = "debug"
+              for k, v in want_env.items():
+                  if value(k) != v:
+                      failures.append(f"{case}: {k} is {env.get(k)}, expected {v}")
+              token = env.get("RTE_TOKEN", {}).get("valueFrom", {}).get("secretKeyRef", {})
+              want_token = {"name": "my-builder-token", "key": "token"} if case == "own token Secret" else {"name": "bd-keys", "key": "RTE_TOKEN"}
+              if token != want_token:
+                  failures.append(f"{case}: RTE_TOKEN comes from {token}, expected {want_token}")
+              if ("RTE_JOIN_TOKEN" in env) != (case == "test values"):
+                  failures.append(f"{case}: RTE_JOIN_TOKEN is {env.get('RTE_JOIN_TOKEN')}")
+              if case == "test values":
+                  keys = next(d for d in docs if d["kind"] == "Secret")
+                  if sorted(keys["data"]) != ["RTE_JOIN_TOKEN", "RTE_TOKEN"]:
+                      failures.append(f"{case}: the keys Secret holds {sorted(keys['data'])}")
+              mounts = {m["mountPath"]: m["name"] for m in c.get("volumeMounts", [])}
+              claims = {v["name"]: v.get("persistentVolumeClaim", {}).get("claimName") for v in pod["volumes"]}
+              if claims.get(mounts.get("/home/node/work")) != "bd-builder-pvc":
+                  failures.append(f"{case}: /home/node/work is not on the builder's claim: {mounts}, {claims}")
+              for probe, path in (("startupProbe", "/live"), ("readinessProbe", "/ready"), ("livenessProbe", "/live")):
+                  if c.get(probe, {}).get("httpGet", {}).get("path") != path:
+                      failures.append(f"{case}: {probe} does not ask {path}")
+
+              # The pod's security: relaxed for its own buildkitd only, never root
+              psc, csc = pod.get("securityContext", {}), c.get("securityContext", {})
+              if not (psc.get("runAsNonRoot") and psc.get("runAsUser") == 1000 and csc.get("runAsNonRoot")):
+                  failures.append(f"{case}: the builder may run as root: {psc}, {csc}")
+              if csc.get("privileged"):
+                  failures.append(f"{case}: the builder's container is privileged")
+              caps = csc.get("capabilities", {})
+              if case == "buildkit elsewhere":
+                  if value("BUILDKIT_HOST") != "tcp://buildkitd:1234":
+                      failures.append(f"{case}: BUILDKIT_HOST is {env.get('BUILDKIT_HOST')}")
+                  if (psc.get("seccompProfile") != {"type": "RuntimeDefault"} or "appArmorProfile" in psc
+                          or csc.get("allowPrivilegeEscalation") is not False or caps != {"drop": ["ALL"]}):
+                      failures.append(f"{case}: not what restricted asks: {psc}, {csc}")
+              else:
+                  if "BUILDKIT_HOST" in env:
+                      failures.append(f"{case}: BUILDKIT_HOST is set, and nothing asked for it")
+                  if (psc.get("seccompProfile") != {"type": "Unconfined"} or psc.get("appArmorProfile") != {"type": "Unconfined"}
+                          or csc.get("allowPrivilegeEscalation") is not True
+                          or caps != {"drop": ["ALL"], "add": ["SETUID", "SETGID"]}):
+                      failures.append(f"{case}: not what its rootless buildkitd needs, or more: {psc}, {csc}")
+
+          if failures:
+              print("\n".join(failures))
+              sys.exit("::error::Builder mode renders the wrong objects.")
+          print("Builder mode renders the builder, its volume, its keys and its test, and nothing of the app.")
+          PY
+
       # The RTE in the server pod is the Go Runner by default, a pod per job: its container
       # runs the Runner's image with the jobs' image as RTE_IMAGE, the app still dials it on
       # 127.0.0.1 (inbound), and the server pod runs as a service account whose Role lets it
@@ -447,6 +564,7 @@ jobs:
           mysql = values["containers"]["mysql"]["image"]
           test_image = values["tests"]["image"]
           go_runner = values["containers"]["rte"]["podPerJob"]["image"]
+          builder = values["builder"]["image"]
 
           failures = []
           if ":" not in image:
@@ -460,6 +578,9 @@ jobs:
           # The Go Runner is released with the app too (ansibleforms/runner)
           if ":" not in go_runner or go_runner.rsplit(":", 1)[1] != app:
               failures.append(f"appVersion is {app} but containers.rte.podPerJob.image is {go_runner}")
+          # and the RTE builder (ansibleforms/builder), which builder mode deploys
+          if ":" not in builder or builder.rsplit(":", 1)[1] != app:
+              failures.append(f"appVersion is {app} but builder.image is {builder}")
 
           # The comment in values.yaml says this one is pinned deliberately,
           # because MySQL does not support downgrades and a floating tag turns a
@@ -471,14 +592,14 @@ jobs:
           # exactly what values.yaml deploys, and nothing else.
           listed = sorted(i["image"] for i in yaml.safe_load(
               chart.get("annotations", {}).get("artifacthub.io/images", "[]")) or [])
-          deployed = sorted([image, rte, mysql, test_image, go_runner])
+          deployed = sorted([image, rte, mysql, test_image, go_runner, builder])
           if listed != deployed:
               failures.append(f"artifacthub.io/images lists {listed} but values.yaml deploys {deployed}")
 
           if failures:
               print("\n".join(failures))
               sys.exit("::error::The chart's own image references disagree with themselves.")
-          print(f"appVersion {app} matches {image}, {rte} and {go_runner}, and {mysql} is pinned.")
+          print(f"appVersion {app} matches {image}, {rte}, {go_runner} and {builder}, and {mysql} is pinned.")
           PY
 
       - name: helm lint
@@ -1147,6 +1268,85 @@ jobs:
             exit 1; }
           echo "::endgroup::"
           helm uninstall podjob --namespace podjobs
+          # Left running: the next step installs a builder on its own that joins it
+
+      # Builder mode: the RTE builder on its own (builder.enabled), with its rootless
+      # buildkitd, joining the app of the steps above with a join token. Its pod runs with
+      # seccomp and AppArmor Unconfined, which baseline and restricted refuse, so its namespace
+      # is privileged, and a baseline one must refuse it, as the README says. The runner's
+      # Ubuntu restricts the user namespaces of unconfined processes through AppArmor, which
+      # rootlesskit needs: lifted for this cluster's nodes, as the README tells a cluster to.
+      - name: A builder installed on its own joins the app
+        run: |
+          set -euo pipefail
+          app="http://rte-server.rte.svc.cluster.local"
+          pod="$(kubectl -n rte get pod -l app.kubernetes.io/component=server -o jsonpath='{.items[0].metadata.name}')"
+          api() { kubectl -n rte exec "$pod" -c server -- node /tmp/runner-join.mjs "$@"; }
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          kubectl create namespace strict-builders
+          kubectl label namespace strict-builders pod-security.kubernetes.io/enforce=baseline
+          helm install refused . --namespace strict-builders \
+            --set builder.enabled=true --set builder.appUrl="$app" \
+            --set builder.storage.size=1Gi --set tests.enabled=false
+          refused=""
+          for i in $(seq 1 24); do
+            refused="$(kubectl -n strict-builders get events --field-selector reason=FailedCreate \
+              -o jsonpath='{.items[*].message}')"
+            [ -n "$refused" ] && break
+            sleep 5
+          done
+          echo "$refused" | grep -q "violates PodSecurity" || {
+            echo "::error::A namespace enforcing baseline did not refuse the builder's pod: ${refused:-no FailedCreate}"
+            kubectl -n strict-builders get pods; exit 1; }
+          echo "Refused under baseline, as it should be: $refused"
+          helm uninstall refused --namespace strict-builders
+
+          kubectl create namespace builders
+          kubectl label namespace builders pod-security.kubernetes.io/enforce=privileged
+          join="$(api jointoken ci-builder | tail -1)"
+          helm install builder . --namespace builders \
+            --set builder.enabled=true \
+            --set builder.appUrl="$app" \
+            --set builder.name=ci-builder \
+            --set builder.joinToken="$join" \
+            --set builder.env.LOG_LEVEL=debug \
+            --set builder.storage.size=2Gi \
+            --set builder.resources.requests.cpu=100m \
+            --wait --timeout 8m
+          for kind in deployment/builder-server deployment/builder-mysql deployment/builder-rte \
+                      service/builder-server secret/builder-secrets ingress/builder-ingress \
+                      pvc/builder-server-pvc pvc/builder-mysql-pvc pvc/builder-rte-pvc \
+                      role/builder-rte serviceaccount/builder-rte; do
+            if kubectl -n builders get "$kind" >/dev/null 2>&1; then
+              echo "::error::Builder mode created $kind."
+              exit 1
+            fi
+          done
+          kubectl -n builders get all,pvc,secret
+          # The app lists builders apart from its runners from AnsibleForms 7.9.0 on, as a
+          # runner of type builder under Connections > Builders; 7.8.0 knows them as runners
+          appver="$(sed -n 's/^appVersion: "\{0,1\}\([0-9.]*\)"\{0,1\}$/\1/p' Chart.yaml)"
+          kind=builder
+          [ "$(printf '%s\n' 7.9.0 "$appver" | sort -V | head -1)" = 7.9.0 ] || kind=
+          api connected ci-builder $kind
+          # Its own buildkitd started, in the user namespace rootlesskit made: it lists its worker
+          for i in $(seq 1 24); do
+            kubectl -n builders logs deploy/builder-builder | grep -q "found worker" && break
+            sleep 5
+          done
+          kubectl -n builders logs deploy/builder-builder | grep -q "found worker" || {
+            echo "::error::The builder's rootless buildkitd did not start."
+            kubectl -n builders logs deploy/builder-builder --tail=40
+            exit 1; }
+          token="$(kubectl -n builders get secret builder-keys -o jsonpath='{.data.RTE_TOKEN}' | base64 -d)"
+          [ "${#token}" = "32" ] || {
+            echo "::error::The generated RTE_TOKEN is ${#token} characters, not 32."; exit 1; }
+          helm upgrade builder . --namespace builders --reuse-values --wait --timeout 8m >/dev/null
+          [ "$(kubectl -n builders get secret builder-keys -o jsonpath='{.data.RTE_TOKEN}' | base64 -d)" = "$token" ] || {
+            echo "::error::The builder's RTE_TOKEN moved across an upgrade: the app refuses it now."; exit 1; }
+          api connected ci-builder $kind
+          helm test builder --namespace builders --logs
+          helm uninstall builder --namespace builders
           helm uninstall rte --namespace rte
 
       # Generation only works where the chart can read the cluster, so it cannot
@@ -1300,6 +1500,7 @@ jobs:
           kubectl logs --all-containers --tail=200 --selector app.kubernetes.io/component=server --all-namespaces || true
           kubectl logs --all-containers --tail=200 --selector app.kubernetes.io/component=database --all-namespaces || true
           kubectl logs --all-containers --tail=200 --selector app.kubernetes.io/component=runner --all-namespaces || true
+          kubectl logs --all-containers --tail=200 --selector app.kubernetes.io/component=builder --all-namespaces || true
 
   # Every release so far has been an upgrade risk, and nothing here ever ran
   # helm upgrade: the whole suite installs from scratch. A chart that renames a

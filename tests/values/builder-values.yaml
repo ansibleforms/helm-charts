@@ -1,0 +1,19 @@
+---
+# Builder mode: only the RTE builder, dialing an app installed elsewhere. The join token, a
+# BuildKit of its own and the NetworkPolicy are on so the render covers every branch of the
+# builder's templates; the app's placeholder credentials stay in place, since builder mode
+# renders nothing that reads them.
+builder:
+  enabled: true
+  appUrl: https://forms.ci.example.com/
+  name: ci-builder
+  joinToken: afj_ci-not-a-real-join-token
+  appTlsVerify: false
+  # lint and template have no cluster to read a generated token back from
+  token: ci-not-a-real-builder-token
+  env:
+    LOG_LEVEL: debug
+  storage: {size: 1Gi}
+
+networkPolicy:
+  enabled: true

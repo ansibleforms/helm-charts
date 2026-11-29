@@ -1,5 +1,5 @@
-{{- /* The app's, so nothing in runner mode (runner.enabled): the app runs elsewhere */}}
-{{- if ne (include "ansibleforms.runner.enabled" .) "true" }}
+{{- /* The app's, so nothing in runner or builder mode: the app runs elsewhere */}}
+{{- if eq (include "ansibleforms.app.enabled" .) "true" }}
 {{- if dig "enabled" true (.Values.mysql | default dict) }}
 {{- /* Normalise values so a missing key does not blow up the render */}}
 {{- $mysql := .Values.storages.mysql | default dict -}}

@@ -1,0 +1,11 @@
+---
+# One release installs a Runner or a builder, never both.
+runner:
+  enabled: true
+  appUrl: https://forms.example.com
+builder:
+  enabled: true
+  appUrl: https://forms.example.com
+applications:
+  rte:
+    token: ci-not-a-real-rte-token

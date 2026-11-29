@@ -97,6 +97,203 @@
         }
       }
     },
+    "builder": {
+      "description": "Builder mode: only the RTE builder, which dials an AnsibleForms app installed elsewhere and builds its RTE images.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "appUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "joinToken": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "appTlsVerify": {
+          "type": [
+            "boolean",
+            "integer",
+            "string"
+          ]
+        },
+        "token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "existingTokenSecret": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "existingTokenSecretKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "buildkitHost": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1
+        },
+        "imagePullPolicy": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never",
+            "",
+            null
+          ]
+        },
+        "env": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "resources": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "storage": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "className": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "size": {
+              "type": [
+                "string",
+                "integer",
+                "null"
+              ]
+            },
+            "accessMode": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "ReadWriteOnce",
+                "ReadWriteOncePod",
+                "ReadWriteMany",
+                "",
+                null
+              ]
+            }
+          }
+        },
+        "startup": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "liveness": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "extraEnv": {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "extraEnvFrom": {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "extraVolumeMounts": {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "podLabels": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "podAnnotations": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "nodeSelector": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "tolerations": {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "affinity": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "imagePullSecrets": {
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      }
+    },
     "mysql": {
       "type": [
         "object",

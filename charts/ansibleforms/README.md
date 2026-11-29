@@ -7,6 +7,7 @@ This Helm chart deploys the AnsibleForms application and its MySQL database on K
 - Deploys AnsibleForms and MySQL with configurable images and resources
 - Runs each playbook in a pod of its own, through the Go Runner next to the app, as AWX does
 - Installs a Runner on its own (`runner.enabled`) that dials an app elsewhere and joins it
+- Installs the RTE builder on its own (`builder.enabled`), which builds the Designer's RTE images
 - Handles all sensitive data (DB credentials, admin credentials, encryption secret) via Kubernetes Secrets
 - All application environment variables are configurable via `values.yaml`
 - Storage class and size for both server and MySQL are configurable
@@ -780,6 +781,76 @@ on it with `runner: <name>`. `helm test` checks the app at `runner.appUrl` answe
 runner's namespace. With `networkPolicy.enabled` nothing may connect to the runner, and its
 way out is left open. On the app's side, a `networkPolicy.server` has to let it in.
 
+## Installing a builder on its own
+
+With `builder.enabled` the chart installs only the [RTE builder](https://github.com/ansibleforms/builder),
+which builds the RTE images an AnsibleForms app's Designer defines and pushes them to their registry.
+It dials the app as a Runner in runner mode does and keeps one WebSocket open to it; the app hands it
+each build as a job. It needs no database, no encryption key and no inbound port, only its way out to
+the app's address and to the registries. The app lists builders under Connections > Builders from
+AnsibleForms 7.9.0 on.
+
+```bash
+kubectl create namespace builders
+kubectl label namespace builders pod-security.kubernetes.io/enforce=privileged
+helm install builder1 ansibleforms/ansibleforms \
+  --namespace builders \
+  --set builder.enabled=true \
+  --set builder.appUrl=https://forms.example.com \
+  --set builder.joinToken=afj_...
+```
+
+| Value | What it does |
+|-------|--------------|
+| `builder.enabled` | Installs only the builder: no app, no MySQL, no RTE, no Service, no Ingress |
+| `builder.appUrl` | The app's address as people open it, with its `BASE_URL` if any (`CONTROLLER_URL`). Required |
+| `builder.name` | The builder name it joins as (`RTE_NAME`). Empty: the release name |
+| `builder.joinToken` | A join token made with the app's API, read on the first start to be approved at once |
+| `builder.appTlsVerify` | `false` accepts the app's self-signed certificate (`CONTROLLER_TLS_VERIFY=0`) |
+| `builder.token` | Its own token, 16 characters or more. Empty: generated once and kept |
+| `builder.buildkitHost` | Another BuildKit to build with (`BUILDKIT_HOST`). Empty: its own rootless buildkitd |
+| `builder.storage` | The size, class and access mode of its volume: 50Gi, the default class, ReadWriteOnce |
+
+It renders one Deployment, `<release>-builder` (one replica, Recreate), a PVC at `/home/node/work`
+for its spool, its builds' files and its buildkitd's cache, `<release>-builder-pvc`, and the
+`<release>-keys` Secret with its `RTE_TOKEN` and the join token. The token is generated once and kept
+across upgrades as a Runner's is, or read from `builder.existingTokenSecret`; under `helm template`,
+Argo CD or Flux set `builder.token` or that Secret, as the chart asks. `builder.env` takes its
+environment (`HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `LOG_LEVEL`), and `builder.image`,
+`builder.resources` and the pod's scheduling are its own values too. `runner.enabled` and
+`builder.enabled` are refused together: install a Runner and a builder as two releases.
+
+**Pod Security.** The builder builds with a rootless buildkitd of its own, which makes the user
+namespaces it builds in. The default seccomp profile and the runtime's AppArmor profile refuse that,
+and newuidmap and newgidmap map its ids with file capabilities. So its pod runs as uid 1000, never
+root and never privileged, but with these settings, each one needed:
+
+| Setting | Why |
+|---------|-----|
+| `seccompProfile: Unconfined` (pod) | RuntimeDefault refuses the user namespace rootlesskit makes |
+| `appArmorProfile: Unconfined` (pod) | The runtime's AppArmor profile refuses its mounts, on nodes with AppArmor |
+| `allowPrivilegeEscalation: true` | newuidmap and newgidmap get their file capabilities only with it |
+| `capabilities: drop ALL, add SETUID SETGID` | The two capabilities of those file capabilities, no other |
+
+Both Unconfined profiles break the **baseline** Pod Security Standard, and so **restricted** too,
+which also forbids the privilege escalation and the two capabilities. Only a namespace at
+**privileged** admits the pod, hence the label above; elsewhere its ReplicaSet reports `violates
+PodSecurity` and no pod starts. The `appArmorProfile` field needs Kubernetes 1.30 or later. Nodes on
+Ubuntu 23.10 or later also restrict unprivileged user namespaces through AppArmor: set
+`kernel.apparmor_restrict_unprivileged_userns=0` on the nodes that run the builder. With
+`builder.buildkitHost` naming a BuildKit it reaches instead, the builder starts no buildkitd and its pod
+runs as restricted asks: RuntimeDefault, no privilege escalation, every capability dropped.
+
+**Approval.** Without a join token the builder asks to join and waits: approve it under Connections >
+Builders. For an unattended install make a single-use join token with the app's API,
+`POST /api/v2/runner/jointoken` with `maxUses: 1`, and pass it as `builder.joinToken`. Once approved it
+signs in with its own `RTE_TOKEN`, which the app keeps: keep the `<release>-keys` Secret with it.
+
+**Checking it.** `kubectl logs deploy/<release>-builder` says `dialing the controller at ...`, and the
+pod turns Ready once the app has welcomed it. `helm test` checks the app at `builder.appUrl` answers
+from the builder's namespace. With `networkPolicy.enabled` nothing may connect to the builder, and its
+way out is left open.
+
 ## Upgrading the bundled MySQL
 
 The chart runs MySQL 9.7, the LTS that follows 8.4. A release on 8.4 upgrades in place when the new chart restarts its
@@ -1094,6 +1165,10 @@ which is how it goes on listening on port 80 or 443.
 The jobs' pods the Go Runner makes, [a pod per job](#a-pod-per-job), meet restricted from
 Runner 7.9.0 on, the chart's default from 7.9.0: uid 1000, the same seccomp profile and no
 capabilities. An older Runner's job pods are refused in such a namespace.
+
+The RTE builder of [builder mode](#installing-a-builder-on-its-own) is the exception: its own
+rootless buildkitd needs seccomp and AppArmor Unconfined, so its namespace has to be privileged,
+unless `builder.buildkitHost` names another BuildKit.
 
 There is no init container. Earlier versions shipped one that ran as **root**
 purely to `chown` the server's volume;

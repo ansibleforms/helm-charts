@@ -442,7 +442,8 @@ app.kubernetes.io/component: database
   whether the chart registers it with the app through a config seed of its own.
 */}}
 {{- define "ansibleforms.rte.enabled" -}}
-{{- if dig "rte" "enabled" true (.Values.containers | default dict) -}}true{{- else -}}false{{- end -}}
+{{- /* builder mode runs no RTE: no Go Runner, no RBAC, no RTE_TOKEN of the app's */ -}}
+{{- if and (ne (include "ansibleforms.builder.enabled" .) "true") (dig "rte" "enabled" true (.Values.containers | default dict)) -}}true{{- else -}}false{{- end -}}
 {{- end -}}
 
 {{- define "ansibleforms.rte.port" -}}
@@ -550,6 +551,16 @@ runners:
 {{- end -}}
 
 {{- /*
+  Whether the app itself is installed: the server, MySQL, the Service, the Ingress, the
+  config seed and their Secrets. Not in runner mode nor in builder mode, which install
+  only a Runner or only a builder dialing an app installed elsewhere. Every template of the
+  app checks this helper.
+*/}}
+{{- define "ansibleforms.app.enabled" -}}
+{{- if or (eq (include "ansibleforms.runner.enabled" .) "true") (eq (include "ansibleforms.builder.enabled" .) "true") -}}false{{- else -}}true{{- end -}}
+{{- end -}}
+
+{{- /*
   The Go Runner (containers.rte.podPerJob.enabled, on by default): the RTE container, in the
   server pod or in runner mode, runs each job in a pod of its own, which its service account
   needs a Role for. False when no RTE runs at all (containers.rte.enabled false, outside
@@ -654,7 +665,15 @@ runners:
   What runner mode cannot do without. Refused at render time, with the value to set, rather
   than a pod that dials nowhere or a name the app refuses on every attempt.
 */}}
+{{- /* Runner mode and builder mode are one release each */}}
+{{- define "ansibleforms.modes.validate" -}}
+{{- if and (eq (include "ansibleforms.runner.enabled" .) "true") (eq (include "ansibleforms.builder.enabled" .) "true") -}}
+{{- fail "\n\nrunner.enabled and builder.enabled are both true.\n\nOne release installs a Runner or a builder, not both. Install them as two releases, one with runner.enabled and one with builder.enabled.\n" -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "ansibleforms.runner.validate" -}}
+{{- include "ansibleforms.modes.validate" . -}}
 {{- $url := include "ansibleforms.runner.appUrl" . -}}
 {{- if not $url -}}
 {{- fail "\n\nrunner.enabled is true but runner.appUrl is empty.\n\nIn runner mode the chart installs only an RTE, which dials an AnsibleForms app installed elsewhere. Set runner.appUrl to that app's address as people open it, with its BASE_URL if any:\n\n  --set runner.appUrl=https://forms.example.com\n" -}}
@@ -677,4 +696,88 @@ app.kubernetes.io/component: runner
 {{- define "ansibleforms.runner.labels" -}}
 {{ include "ansibleforms.labels" . }}
 {{ include "ansibleforms.runner.selectorLabels" . }}
+{{- end -}}
+
+{{- /*
+  Builder mode. With builder.enabled the chart installs only the RTE builder
+  (ansibleforms/builder, the image ansibleforms-rte-builder): it dials an AnsibleForms app
+  installed elsewhere, as a Runner in runner mode does, and builds the RTE images the app's
+  Designer defines with BuildKit, then pushes them to their registry. No app, no database,
+  no Service, no Ingress, and no RTE. Runner mode and builder mode are one release each.
+*/}}
+{{- define "ansibleforms.builder.enabled" -}}
+{{- if dig "enabled" false (.Values.builder | default dict) -}}true{{- else -}}false{{- end -}}
+{{- end -}}
+
+{{- /* The builder's Deployment and its claim */}}
+{{- define "ansibleforms.builder.fullname" -}}
+{{- printf "%s-builder" (include "ansibleforms.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "ansibleforms.builder.pvcName" -}}
+{{- printf "%s-builder-pvc" (include "ansibleforms.fullname" .) -}}
+{{- end -}}
+
+{{- /*
+  The name it joins as (RTE_NAME): builder.name, else the release name. The app keys the
+  builder on it, so it stays the same across restarts, which the builder's own default
+  (builder-<hostname>-<port>, the pod's name) does not.
+*/}}
+{{- define "ansibleforms.builder.name" -}}
+{{- (.Values.builder | default dict).name | default .Release.Name -}}
+{{- end -}}
+
+{{- /* The app's address, without a slash on the end: the builder adds the socket's path */}}
+{{- define "ansibleforms.builder.appUrl" -}}
+{{- trimSuffix "/" (trim (toString ((.Values.builder | default dict).appUrl | default ""))) -}}
+{{- end -}}
+
+{{- /* Where its own token lives: builder.existingTokenSecret, else <release>-keys */}}
+{{- define "ansibleforms.builder.tokenSecretName" -}}
+{{- (.Values.builder | default dict).existingTokenSecret | default (include "ansibleforms.keysSecretName" .) -}}
+{{- end -}}
+
+{{- define "ansibleforms.builder.tokenSecretKey" -}}
+{{- $b := (.Values.builder | default dict) -}}
+{{- if $b.existingTokenSecret -}}{{- $b.existingTokenSecretKey | default "RTE_TOKEN" -}}{{- else -}}RTE_TOKEN{{- end -}}
+{{- end -}}
+
+{{- /*
+  Whether it builds with a BuildKit of its own, the rootless buildkitd it starts in its
+  container, which needs the relaxed security context of builder-deployment.yaml. False
+  with builder.buildkitHost, a BuildKit it reaches over the network instead.
+*/}}
+{{- define "ansibleforms.builder.ownBuildkit" -}}
+{{- if trim (toString ((.Values.builder | default dict).buildkitHost | default "")) -}}false{{- else -}}true{{- end -}}
+{{- end -}}
+
+{{- /*
+  What builder mode cannot do without, refused at render time with the value to set: the
+  app's address, a name the app takes, and runner mode off, since one release installs
+  one of the two.
+*/}}
+{{- define "ansibleforms.builder.validate" -}}
+{{- include "ansibleforms.modes.validate" . -}}
+{{- $url := include "ansibleforms.builder.appUrl" . -}}
+{{- if not $url -}}
+{{- fail "\n\nbuilder.enabled is true but builder.appUrl is empty.\n\nIn builder mode the chart installs only the RTE builder, which dials an AnsibleForms app installed elsewhere. Set builder.appUrl to that app's address as people open it, with its BASE_URL if any:\n\n  --set builder.appUrl=https://forms.example.com\n" -}}
+{{- end -}}
+{{- if not (regexMatch "^https?://[^/\\s]+" $url) -}}
+{{- fail (printf "\n\nbuilder.appUrl is %q, which is not an http:// or https:// address.\n\nSet it to the app's address as people open it, such as https://forms.example.com.\n" $url) -}}
+{{- end -}}
+{{- $name := include "ansibleforms.builder.name" . -}}
+{{- if not (regexMatch "^[A-Za-z0-9._:@-]+$" $name) -}}
+{{- fail (printf "\n\nbuilder.name is %q. A builder name takes letters, digits and . _ - : @ only.\n" $name) -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "ansibleforms.builder.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "ansibleforms.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: builder
+{{- end -}}
+
+{{- define "ansibleforms.builder.labels" -}}
+{{ include "ansibleforms.labels" . }}
+{{ include "ansibleforms.builder.selectorLabels" . }}
 {{- end -}}

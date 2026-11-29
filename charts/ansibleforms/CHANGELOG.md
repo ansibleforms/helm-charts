@@ -16,6 +16,10 @@
 
 ### Added
 
+- **Builder mode:** `builder.enabled` installs only the
+  [RTE builder](https://github.com/ansibleforms/builder), which joins an app installed elsewhere and
+  builds the Designer's RTE images. Its rootless BuildKit needs a namespace at the privileged Pod
+  Security Standard. See [Installing a builder on its own](README.md#installing-a-builder-on-its-own).
 - **The volumes of the RTE in the jobs:** `containers.rte.podPerJob.mounts` mounts paths of the
   RTE container's volumes into every job's pod (`RTE_JOB_MOUNTS`, Runner 7.9.0). A ReadWriteOnce
   claim pins the jobs' pods to the node of the RTE's pod.
