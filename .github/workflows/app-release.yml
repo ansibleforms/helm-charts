@@ -110,7 +110,7 @@ jobs:
           token: ${{ steps.app.outputs.token }}
 
       # The RTE (containers.rte.image, ansibleforms-rte-full) and the Go Runner
-      # (runner.podPerJob.image) are published with the app as well, by ansibleforms/rte and
+      # (containers.rte.podPerJob.image) are published with the app as well, by ansibleforms/rte and
       # ansibleforms/runner, a few minutes after it : the chart's CI installs both, so the bump
       # waits until that version of each is published
       - name: Wait for the RTE and the Go Runner of the version

@@ -2,11 +2,23 @@
 
 ## Unreleased
 
+### Changed
+
+- **A pod per job, by default:** the RTE in the server pod and in runner mode is now the
+  [RTE Runner written in Go](https://github.com/ansibleforms/runner), which runs each job in a pod
+  of its own from `containers.rte.image` and streams it the job's files, as AWX does. The chart
+  adds the ServiceAccount, Role and RoleBinding it needs; in the server pod only the RTE gets the
+  token. See [A pod per job](README.md#a-pod-per-job).
+- **Upgrading:** the jobs no longer run on the app's volume. A playbook that read files from it
+  outside its repository (the SSH key at `/home/node/.ssh`, vars files) needs them in its
+  repository or image, or in `containers.rte.podPerJob.mounts`. Set
+  `containers.rte.podPerJob.enabled: false` to keep the RTE in Node.js exactly as before.
+
 ### Added
 
-- **A pod per job:** `runner.podPerJob.enabled` runs the [RTE Runner written in Go](https://github.com/ansibleforms/runner)
-  in runner mode, which runs each job in a pod of its own, with the ServiceAccount, Role and
-  RoleBinding it needs.
+- **The volumes of the RTE in the jobs:** `containers.rte.podPerJob.mounts` mounts paths of the
+  RTE container's volumes into every job's pod (`RTE_JOB_MOUNTS`, Runner 7.9.0). A ReadWriteOnce
+  claim pins the jobs' pods to the node of the RTE's pod.
 
 ### Fixed
 

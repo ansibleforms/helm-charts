@@ -47,6 +47,7 @@
 {{- $rteStartup := ($rte.startup | default dict) }}
 {{- $rteLiveness := ($rte.liveness | default dict) }}
 {{- $rtePort := include "ansibleforms.rte.port" . }}
+{{- $goOn := eq (include "ansibleforms.rte.podPerJob" .) "true" }}
 {{- $basePath := include "ansibleforms.server.basePath" . }}
 
 {{- include "ansibleforms.assertNoRootInitContainer" (dict "component" $server "key" "server") }}
@@ -94,7 +95,18 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
+      {{- if $goOn }}
+      {{- /*
+        The Go Runner makes the jobs' pods with this service account, which the chart's Role
+        lets create pods. Only its container gets the token (the rte-service-account volume
+        below, what the kubelet would mount in every container): the app, the half that
+        faces the users, has no way to the Kubernetes API.
+      */}}
+      serviceAccountName: {{ include "ansibleforms.rte.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- else }}
       serviceAccountName: {{ $server.serviceAccountName | default "default" }}
+      {{- end }}
 
       {{- with (include "ansibleforms.podScheduling" (dict "component" $server "root" $)) }}
       {{- . | nindent 6 }}
@@ -366,15 +378,23 @@ spec:
 
         {{- if $rteOn }}
         {{- /*
-          The RTE runs the playbooks. Same pod as the app, so it sees the same volume
-          (playbooks, repositories, uploads, the SSH key) and takes the job's files from it
-          (RTE_FILES=local). The app dials it on 127.0.0.1 with RTE_TOKEN and keeps one
-          WebSocket open (RTE_MODE=inbound): the job, its output and its events go through
-          it, so the RTE gets no database settings and no ENCRYPTION_SECRET. /live and
-          /ready need no token, /metrics needs METRICS_TOKEN.
+          The RTE runs the playbooks. The app dials it on 127.0.0.1 with RTE_TOKEN and keeps
+          one WebSocket open (RTE_MODE=inbound): the job, its output and its events go through
+          it, so the RTE gets no database settings and no ENCRYPTION_SECRET. /live and /ready
+          need no token, /metrics needs METRICS_TOKEN.
+
+          By default the Go Runner (containers.rte.podPerJob): each job in a pod of its own,
+          from containers.rte.image, the app sending the job's files over the socket
+          (RTE_FILES=transfer). With podPerJob off the RTE in Node.js: the job runs in this
+          container, which sees the app's volume (playbooks, repositories, uploads, the SSH
+          key) and takes the job's files from it (RTE_FILES=local).
         */}}
         - name: rte
+          {{- if $goOn }}
+          image: {{ dig "podPerJob" "image" "" $rte | required "containers.rte.podPerJob.image is required with containers.rte.podPerJob.enabled" }}
+          {{- else }}
           image: {{ $rte.image | required "containers.rte.image is required while containers.rte.enabled is true" }}
+          {{- end }}
           imagePullPolicy: {{ $rte.imagePullPolicy | default "IfNotPresent" }}
 
           ports:
@@ -402,21 +422,36 @@ spec:
               http it would also warn at every start that the token goes in clear, which
               over 127.0.0.1 inside the pod it never leaves.
             */}}
+            {{- if not $goOn }}
             - name: NODE_ENV
               value: "production"
+            {{- end }}
 
-            {{- /* The app dials it and keeps one socket open; its files are the app's own */}}
+            {{- /*
+              The app dials it and keeps one socket open. The Node.js RTE's files are the
+              app's own; the Go Runner's jobs get theirs over the socket.
+            */}}
             - name: RTE_MODE
               value: "inbound"
 
             - name: RTE_FILES
-              value: "local"
+              value: {{ ternary "transfer" "local" $goOn | quote }}
+
+            {{- if $goOn }}
+            {{- /* The name of the runner the seed declares, which its log goes by */}}
+            - name: RTE_NAME
+              value: {{ $rte.runnerName | default "rte" | quote }}
+            {{- end }}
 
             - name: RTE_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: {{ include "ansibleforms.rte.tokenSecretName" . }}
                   key: {{ include "ansibleforms.rte.tokenSecretKey" . }}
+
+            {{- if $goOn }}
+            {{- include "ansibleforms.rte.goEnv" . | nindent 12 }}
+            {{- end }}
 
             {{- with $rte.extraEnv }}
 {{ toYaml . | nindent 12 }}
@@ -475,6 +510,11 @@ spec:
               name: server-persistent-storage
             - mountPath: /home/node/.ssh
               name: server-persistent-storage
+            {{- if $goOn }}
+            - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              name: rte-service-account
+              readOnly: true
+            {{- end }}
             {{- with $rte.extraVolumeMounts }}
 {{ toYaml . | nindent 12 }}
             {{- end }}
@@ -486,6 +526,32 @@ spec:
         - name: server-persistent-storage
           persistentVolumeClaim:
             claimName: {{ include "ansibleforms.server.pvcName" . }}
+
+        {{- if $goOn }}
+        {{- /*
+          The service account's token, the cluster's CA and the namespace, as the kubelet
+          mounts them when automountServiceAccountToken is on: a token it renews, for the RTE
+          container alone. 3607 seconds is the kubelet's own figure.
+        */}}
+        - name: rte-service-account
+          projected:
+            defaultMode: 420
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3607
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        apiVersion: v1
+                        fieldPath: metadata.namespace
+        {{- end }}
 
         {{- if $seedOn }}
         - name: rte-seed

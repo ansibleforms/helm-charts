@@ -159,6 +159,8 @@ jobs:
       # runner would be a second, empty AnsibleForms nobody asked for. The test values file
       # carries every runner option; the bare one is runner.enabled with the app's address
       # and nothing else, over the defaults (placeholder credentials and the Ingress on).
+      # Both run the Go Runner, a pod per job, which is the default; "node rte" turns it off
+      # and gets the RTE in Node.js, with no RBAC at all.
       - name: Runner mode renders the runner and nothing of the app
         run: |
           set -euo pipefail
@@ -183,12 +185,18 @@ jobs:
                        "--set", "applications.rte.token=ci-not-a-real-rte-token"],
               "own token Secret": ["--set", "runner.enabled=true",
                                    "--set", "runner.appUrl=http://forms.example.com",
-                                   "--set", "containers.rte.existingTokenSecret=my-rte-token"],
-              "pod per job": ["--set", "runner.enabled=true",
-                              "--set", "runner.appUrl=https://forms.example.com",
-                              "--set", "applications.rte.token=ci-not-a-real-rte-token",
-                              "--set", "runner.podPerJob.enabled=true",
-                              "--set", "imagePullSecrets[0].name=regcred"],
+                                   "--set", "containers.rte.existingTokenSecret=my-rte-token",
+                                   "--set", "containers.server.serviceAccountName=my-sa"],
+              "pull secrets and mounts": ["--set", "runner.enabled=true",
+                                          "--set", "runner.appUrl=https://forms.example.com",
+                                          "--set", "applications.rte.token=ci-not-a-real-rte-token",
+                                          "--set", "imagePullSecrets[0].name=regcred",
+                                          "--set", "containers.rte.podPerJob.mounts[0].path=/app/dist/persistent/vars",
+                                          "--set", "containers.rte.podPerJob.mounts[0].mountPath=/vars"],
+              "node rte": ["--set", "runner.enabled=true",
+                           "--set", "runner.appUrl=https://forms.example.com",
+                           "--set", "applications.rte.token=ci-not-a-real-rte-token",
+                           "--set", "containers.rte.podPerJob.enabled=false"],
           }
           for case, args in cases.items():
               docs = render(*args)
@@ -197,7 +205,11 @@ jobs:
               allowed = {"Deployment/rn-rte", "PersistentVolumeClaim/rn-rte-pvc", "Secret/rn-keys",
                          "NetworkPolicy/rn-rte", "Pod/rn-test-runner"}
               rbac = {"ServiceAccount/rn-rte", "Role/rn-rte", "RoleBinding/rn-rte"}
-              if case == "pod per job":
+              # the RBAC of the Go Runner, and no ServiceAccount of the chart's beside one named
+              go = case != "node rte"
+              if case == "own token Secret":
+                  rbac = rbac - {"ServiceAccount/rn-rte"}
+              if go:
                   allowed |= rbac
                   for k in rbac - set(kinds):
                       failures.append(f"{case}: {k} is missing")
@@ -256,31 +268,47 @@ jobs:
                       failures.append(f"{case}: RTE_JOIN_TOKEN is set without runner.joinToken")
                   if env.get("APP_TLS_VERIFY", {}).get("value") != "1":
                       failures.append(f"{case}: APP_TLS_VERIFY is {env.get('APP_TLS_VERIFY')}, expected 1")
-              if case == "pod per job":
+              if go:
                   # The Go Runner in the pod, the RTE image in each job's pod, and the Role
                   # of ansibleforms/runner's deploy/kubernetes-rbac.yaml, no more
                   if not c["image"].startswith("ghcr.io/ansibleforms/ansibleforms-rte-runner:"):
                       failures.append(f"{case}: the runner's image is {c['image']}")
-                  want_env = {"RTE_ENGINE": "kubernetes", "RTE_IMAGE_PULL_SECRETS": "regcred",
-                              "RTE_RUNNER_IMAGE": c["image"]}
+                  want_env = {"RTE_ENGINE": "kubernetes", "RTE_RUNNER_IMAGE": c["image"]}
+                  if case == "pull secrets and mounts":
+                      want_env |= {"RTE_IMAGE_PULL_SECRETS": "regcred",
+                                   "RTE_JOB_MOUNTS": "/app/dist/persistent/vars:/vars"}
                   for k, v in want_env.items():
                       if env.get(k, {}).get("value") != v:
                           failures.append(f"{case}: {k} is {env.get(k)}, expected {v}")
+                  if case != "pull secrets and mounts":
+                      for k in ("RTE_IMAGE_PULL_SECRETS", "RTE_JOB_MOUNTS"):
+                          if k in env:
+                              failures.append(f"{case}: {k} is set, and nothing asked for it")
+                  if env.get("POD_NAME", {}).get("valueFrom", {}).get("fieldRef", {}).get("fieldPath") != "metadata.name":
+                      failures.append(f"{case}: POD_NAME is {env.get('POD_NAME')}, expected the downward API's metadata.name")
                   if not env.get("RTE_IMAGE", {}).get("value", "").startswith("ghcr.io/ansibleforms/ansibleforms-rte-full:"):
                       failures.append(f"{case}: RTE_IMAGE is {env.get('RTE_IMAGE')}, expected containers.rte.image")
-                  if pod.get("serviceAccountName") != "rn-rte":
-                      failures.append(f"{case}: the pod runs as {pod.get('serviceAccountName')}, not rn-rte")
+                  sa = "my-sa" if case == "own token Secret" else "rn-rte"
+                  if pod.get("serviceAccountName") != sa:
+                      failures.append(f"{case}: the pod runs as {pod.get('serviceAccountName')}, not {sa}")
                   role = next(d for d in docs if d["kind"] == "Role")
                   rules = {r["resources"][0]: sorted(r["verbs"]) for r in role["rules"]}
                   want = {"pods": ["create", "delete", "get", "list", "patch"], "pods/log": ["get"],
-                          "pods/attach": ["create", "get"]}
+                          "pods/attach": ["create", "get"], "persistentvolumeclaims": ["get"]}
                   if rules != want:
                       failures.append(f"{case}: the Role grants {rules}, expected {want}")
                   binding = next(d for d in docs if d["kind"] == "RoleBinding")
-                  if binding["subjects"][0]["name"] != "rn-rte" or binding["roleRef"]["name"] != "rn-rte":
+                  if binding["subjects"][0]["name"] != sa or binding["roleRef"]["name"] != "rn-rte":
                       failures.append(f"{case}: the RoleBinding binds {binding['subjects']} to {binding['roleRef']}")
-              elif any(k in kinds for k in rbac):
-                  failures.append(f"{case}: a ServiceAccount, Role or RoleBinding rendered without runner.podPerJob")
+              else:
+                  if any(k in kinds for k in rbac):
+                      failures.append(f"{case}: a ServiceAccount, Role or RoleBinding rendered with podPerJob off")
+                  if not c["image"].startswith("ghcr.io/ansibleforms/ansibleforms-rte-full:"):
+                      failures.append(f"{case}: the RTE's image is {c['image']}, expected containers.rte.image")
+                  if "RTE_ENGINE" in env or "POD_NAME" in env:
+                      failures.append(f"{case}: the Node.js RTE gets the Go Runner's settings")
+                  if pod.get("serviceAccountName") != "default":
+                      failures.append(f"{case}: the pod runs as {pod.get('serviceAccountName')}, not default")
               if case == "own token Secret" and "Secret/rn-keys" in kinds:
                   failures.append(f"{case}: a keys Secret rendered with nothing to hold")
 
@@ -288,6 +316,117 @@ jobs:
               print("\n".join(failures))
               sys.exit("::error::Runner mode renders the wrong objects.")
           print("Runner mode renders the runner, its volume, its keys and its test, and nothing of the app.")
+          PY
+
+      # The RTE in the server pod is the Go Runner by default, a pod per job: its container
+      # runs the Runner's image with the jobs' image as RTE_IMAGE, the app still dials it on
+      # 127.0.0.1 (inbound), and the server pod runs as a service account whose Role lets it
+      # make those pods, its token mounted into the RTE container alone. podPerJob off has to
+      # give back the RTE in Node.js exactly as before, with no RBAC; mounts become
+      # RTE_JOB_MOUNTS; an RTE switched off takes its RBAC with it.
+      - name: The RTE in the server pod is the Go Runner, unless turned off
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import subprocess, sys, yaml
+
+          values = yaml.safe_load(open("values.yaml"))
+          go_image = values["containers"]["rte"]["podPerJob"]["image"]
+          rte_image = values["containers"]["rte"]["image"]
+          token_path = "/var/run/secrets/kubernetes.io/serviceaccount"
+
+          def render(*args):
+              out = subprocess.run(["helm", "template", "af", ".", "--values", "ci/default-values.yaml", *args],
+                                   capture_output=True, text=True)
+              if out.returncode:
+                  sys.exit(f"::error::The chart did not render with {args}:\n{out.stderr}")
+              return [d for d in yaml.safe_load_all(out.stdout) if d]
+
+          failures = []
+          cases = {
+              "default": [],
+              "mounts": ["--set", "containers.rte.podPerJob.mounts[0].path=/home/node/.ssh",
+                         "--set", "containers.rte.podPerJob.mounts[0].mountPath=/home/node/.ssh",
+                         "--set", "containers.rte.podPerJob.mounts[1].path=/app/dist/persistent/vars",
+                         "--set", "containers.rte.podPerJob.mounts[1].mountPath=/vars",
+                         "--set", "containers.rte.podPerJob.mounts[1].readWrite=true",
+                         "--set", "imagePullSecrets[0].name=regcred"],
+              "own service account": ["--set", "containers.server.serviceAccountName=my-sa"],
+              "node rte": ["--set", "containers.rte.podPerJob.enabled=false"],
+              "no rte": ["--set", "containers.rte.enabled=false"],
+          }
+          rbac = {"ServiceAccount/af-rte", "Role/af-rte", "RoleBinding/af-rte"}
+          for case, args in cases.items():
+              docs = render(*args)
+              kinds = {f"{d['kind']}/{d['metadata']['name']}" for d in docs}
+              dep = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "af-server")
+              pod = dep["spec"]["template"]["spec"]
+              containers = {c["name"]: c for c in pod["containers"]}
+              go = case not in ("node rte", "no rte")
+              want_rbac = (rbac - {"ServiceAccount/af-rte"} if case == "own service account" else rbac) if go else set()
+              if kinds & rbac != want_rbac:
+                  failures.append(f"{case}: RBAC {sorted(kinds & rbac)}, expected {sorted(want_rbac)}")
+              if case == "no rte":
+                  if list(containers) != ["server"] or pod.get("serviceAccountName") != "default":
+                      failures.append(f"{case}: containers {list(containers)}, service account {pod.get('serviceAccountName')}")
+                  continue
+              c = containers["rte"]
+              env = {e["name"]: e for e in c.get("env", [])}
+              value = lambda k: env.get(k, {}).get("value")
+              mounts = {m["mountPath"] for m in c.get("volumeMounts", [])}
+              app_mounts = {m["mountPath"] for m in containers["server"].get("volumeMounts", [])}
+              if value("RTE_MODE") != "inbound":
+                  failures.append(f"{case}: RTE_MODE is {value('RTE_MODE')}, expected inbound")
+              if not {"/app/dist/persistent", "/home/node/.ssh"} <= mounts:
+                  failures.append(f"{case}: the RTE does not mount the app's volume: {sorted(mounts)}")
+              if go:
+                  sa = "my-sa" if case == "own service account" else "af-rte"
+                  want = {"RTE_ENGINE": "kubernetes", "RTE_IMAGE": rte_image, "RTE_RUNNER_IMAGE": go_image,
+                          "RTE_FILES": "transfer", "RTE_NAME": "rte"}
+                  if case == "mounts":
+                      want |= {"RTE_IMAGE_PULL_SECRETS": "regcred",
+                               "RTE_JOB_MOUNTS": "/home/node/.ssh:/home/node/.ssh,/app/dist/persistent/vars:/vars:rw"}
+                  for k, v in want.items():
+                      if value(k) != v:
+                          failures.append(f"{case}: {k} is {env.get(k)}, expected {v}")
+                  if case != "mounts" and ("RTE_JOB_MOUNTS" in env or "RTE_IMAGE_PULL_SECRETS" in env):
+                      failures.append(f"{case}: RTE_JOB_MOUNTS or RTE_IMAGE_PULL_SECRETS set, and nothing asked for it")
+                  if env.get("POD_NAME", {}).get("valueFrom", {}).get("fieldRef", {}).get("fieldPath") != "metadata.name":
+                      failures.append(f"{case}: POD_NAME is {env.get('POD_NAME')}")
+                  if c["image"] != go_image:
+                      failures.append(f"{case}: the RTE's image is {c['image']}, expected {go_image}")
+                  if pod.get("serviceAccountName") != sa or pod.get("automountServiceAccountToken") is not False:
+                      failures.append(f"{case}: service account {pod.get('serviceAccountName')}, automount "
+                                      f"{pod.get('automountServiceAccountToken')}, expected {sa} and false")
+                  # the token in the RTE container only, never in the app's
+                  if token_path not in mounts or token_path in app_mounts:
+                      failures.append(f"{case}: the service account's token is mounted in {'rte' if token_path in mounts else 'no RTE'}"
+                                      f"{' and the app' if token_path in app_mounts else ''}")
+                  if go and "Role/af-rte" in kinds:
+                      role = next(d for d in docs if d["kind"] == "Role")
+                      rules = {r["resources"][0]: sorted(r["verbs"]) for r in role["rules"]}
+                      want = {"pods": ["create", "delete", "get", "list", "patch"], "pods/log": ["get"],
+                              "pods/attach": ["create", "get"], "persistentvolumeclaims": ["get"]}
+                      if rules != want:
+                          failures.append(f"{case}: the Role grants {rules}, expected {want}")
+                      binding = next(d for d in docs if d["kind"] == "RoleBinding")
+                      if binding["subjects"] != [{"kind": "ServiceAccount", "name": sa, "namespace": "default"}]:
+                          failures.append(f"{case}: the RoleBinding binds {binding['subjects']}")
+              else:
+                  # the RTE in Node.js, as before the Go Runner was the default
+                  if c["image"] != rte_image or value("RTE_FILES") != "local":
+                      failures.append(f"{case}: image {c['image']}, RTE_FILES {value('RTE_FILES')}, expected {rte_image} and local")
+                  for k in ("RTE_ENGINE", "RTE_IMAGE", "RTE_RUNNER_IMAGE", "RTE_JOB_MOUNTS", "POD_NAME", "RTE_NAME"):
+                      if k in env:
+                          failures.append(f"{case}: the Node.js RTE gets {k}")
+                  if pod.get("serviceAccountName") != "default" or "automountServiceAccountToken" in pod or token_path in mounts:
+                      failures.append(f"{case}: the pod's service account changed with podPerJob off")
+              print(f"{case}: rte {c['image']}, service account {pod.get('serviceAccountName')}, RBAC {sorted(kinds & rbac)}")
+
+          if failures:
+              print("\n".join(failures))
+              sys.exit("::error::The RTE in the server pod is not what values ask for.")
+          print("The Go Runner by default, its RBAC and token for the RTE alone; the Node.js RTE when turned off.")
           PY
 
       # appVersion and the default image are two places saying the same thing,
@@ -307,7 +446,7 @@ jobs:
           rte = values["containers"]["rte"]["image"]
           mysql = values["containers"]["mysql"]["image"]
           test_image = values["tests"]["image"]
-          go_runner = values["runner"]["podPerJob"]["image"]
+          go_runner = values["containers"]["rte"]["podPerJob"]["image"]
 
           failures = []
           if ":" not in image:
@@ -320,7 +459,7 @@ jobs:
               failures.append(f"appVersion is {app} but containers.rte.image is {rte}")
           # The Go Runner is released with the app too (ansibleforms/runner)
           if ":" not in go_runner or go_runner.rsplit(":", 1)[1] != app:
-              failures.append(f"appVersion is {app} but runner.podPerJob.image is {go_runner}")
+              failures.append(f"appVersion is {app} but containers.rte.podPerJob.image is {go_runner}")
 
           # The comment in values.yaml says this one is pinned deliberately,
           # because MySQL does not support downgrades and a floating tag turns a
@@ -339,7 +478,7 @@ jobs:
           if failures:
               print("\n".join(failures))
               sys.exit("::error::The chart's own image references disagree with themselves.")
-          print(f"appVersion {app} matches {image} and {rte}, and {mysql} is pinned.")
+          print(f"appVersion {app} matches {image}, {rte} and {go_runner}, and {mysql} is pinned.")
           PY
 
       - name: helm lint
@@ -853,7 +992,10 @@ jobs:
 
       # AnsibleForms 7 runs no playbook itself: the RTE in the server pod does. A pod that
       # comes up ready proves nothing about that, so launch a playbook form through the API
-      # and wait for the RTE's output to come back.
+      # and wait for the RTE's output to come back. By default the RTE is the Go Runner, so
+      # the job runs in a pod of its own (af-job-<id>-...), which the chart's Role lets it
+      # make; the events show it was there after the Runner removed it. Then the same
+      # release, upgraded with podPerJob off, runs it again on the RTE in Node.js.
       - name: A playbook runs on the RTE
         run: |
           set -euo pipefail
@@ -862,12 +1004,47 @@ jobs:
             --namespace rte \
             --values ci/no-ingress-values.yaml \
             --wait --timeout 12m
-          pod="$(kubectl -n rte get pod -l app.kubernetes.io/component=server -o jsonpath='{.items[0].metadata.name}')"
-          kubectl -n rte cp ../../tests/e2e/rte-playbook.mjs "$pod:/tmp/rte-playbook.mjs" -c server
-          kubectl -n rte exec "$pod" -c server -- node /tmp/rte-playbook.mjs || {
-            kubectl -n rte logs "$pod" -c rte --tail=60
-            exit 1
+          playbook() {
+            pod="$(kubectl -n rte get pod -l app.kubernetes.io/component=server \
+                     --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
+            kubectl -n rte cp ../../tests/e2e/rte-playbook.mjs "$pod:/tmp/rte-playbook.mjs" -c server
+            kubectl -n rte exec "$pod" -c server -- node /tmp/rte-playbook.mjs || {
+              kubectl -n rte get pods -o wide
+              kubectl -n rte get events --sort-by=.lastTimestamp | tail -40
+              kubectl -n rte logs "$pod" -c rte --tail=60
+              exit 1
+            }
           }
+
+          echo "::group::the Go Runner, a pod per job"
+          playbook
+          image="$(kubectl -n rte get pod "$pod" -o jsonpath='{.spec.containers[?(@.name=="rte")].image}')"
+          case "$image" in
+            ghcr.io/ansibleforms/ansibleforms-rte-runner:*) ;;
+            *) echo "::error::The RTE in the server pod runs $image, not the Go Runner."; exit 1 ;;
+          esac
+          made="$(kubectl -n rte get events -o jsonpath='{range .items[*]}{.involvedObject.name}{"\n"}{end}')"
+          grep -q '^af-job-' <<<"$made" || {
+            echo "::error::No job pod was ever made: the playbook did not run in a pod of its own."
+            kubectl -n rte get events --sort-by=.lastTimestamp | tail -40
+            exit 1; }
+          echo "::endgroup::"
+
+          echo "::group::the RTE in Node.js, podPerJob off"
+          helm upgrade rte . --namespace rte --reuse-values \
+            --set containers.rte.podPerJob.enabled=false --wait --timeout 12m
+          playbook
+          image="$(kubectl -n rte get pod "$pod" -o jsonpath='{.spec.containers[?(@.name=="rte")].image}')"
+          case "$image" in
+            ghcr.io/ansibleforms/ansibleforms-rte-full:*) ;;
+            *) echo "::error::With podPerJob off the RTE runs $image, not the RTE in Node.js."; exit 1 ;;
+          esac
+          for kind in serviceaccount/rte-rte role/rte-rte rolebinding/rte-rte; do
+            if kubectl -n rte get "$kind" >/dev/null 2>&1; then
+              echo "::error::$kind is still there with podPerJob off."; exit 1
+            fi
+          done
+          echo "::endgroup::"
           # The sessions are signed with the chart's ACCESS_TOKEN_SECRET, not a key the app
           # made up at start, so a restart signs nobody out.
           if kubectl -n rte logs "$pod" -c server | grep -q "ACCESS_TOKEN_SECRET is not set"; then
@@ -933,8 +1110,9 @@ jobs:
           helm test joined --namespace runners --logs
           echo "::endgroup::"
 
-          echo "::group::without a join token, approved by the admin"
-          runner waiting ci-waiting
+          # The RTE in Node.js (podPerJob off) joins the same way
+          echo "::group::without a join token, approved by the admin, the RTE in Node.js"
+          runner waiting ci-waiting --set containers.rte.podPerJob.enabled=false
           kubectl -n runners logs deploy/waiting-rte | grep -q "waiting for an admin to approve it" || {
             echo "::error::The runner without a join token does not say it waits for approval."
             kubectl -n runners logs deploy/waiting-rte --tail=40
@@ -946,9 +1124,9 @@ jobs:
           echo "Both runners joined the app, outbound, from a restricted namespace."
           helm uninstall joined waiting --namespace runners
 
-          # The Go Runner (runner.podPerJob): it joins the same way, and a playbook form sent
-          # to it runs in a pod of its own, which the chart's Role lets it make. Its own
-          # namespace, not enforcing restricted: the Runner meets it from 7.9.0 on.
+          # The Go Runner, the default: it joins the same way, and a playbook form sent to it
+          # runs in a pod of its own, which the chart's Role lets it make. Its own namespace,
+          # not enforcing restricted: the jobs' pods meet it from Runner 7.9.0 on.
           echo "::group::the Go Runner, a pod per job"
           kubectl create namespace podjobs
           join="$(api jointoken ci-podjob | tail -1)"
@@ -957,7 +1135,6 @@ jobs:
             --set runner.appUrl="$app" \
             --set runner.name=ci-podjob \
             --set runner.joinToken="$join" \
-            --set runner.podPerJob.enabled=true \
             --set storages.server.size=1Gi \
             --set storages.server.accessMode=ReadWriteOnce \
             --wait --timeout 8m

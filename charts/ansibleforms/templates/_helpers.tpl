@@ -550,25 +550,84 @@ runners:
 {{- end -}}
 
 {{- /*
-  Runner mode with the Go Runner (runner.podPerJob.enabled): each job is a pod of its own,
-  which the runner's service account needs a Role for.
+  The Go Runner (containers.rte.podPerJob.enabled, on by default): the RTE container, in the
+  server pod or in runner mode, runs each job in a pod of its own, which its service account
+  needs a Role for. False when no RTE runs at all (containers.rte.enabled false, outside
+  runner mode) or with podPerJob off, which runs the RTE in Node.js as before.
 */}}
-{{- define "ansibleforms.runner.podPerJob" -}}
-{{- if and (eq (include "ansibleforms.runner.enabled" .) "true") (dig "podPerJob" "enabled" false (.Values.runner | default dict)) -}}true{{- else -}}false{{- end -}}
+{{- define "ansibleforms.rte.podPerJob" -}}
+{{- $containers := (.Values.containers | default dict) -}}
+{{- $runs := or (eq (include "ansibleforms.runner.enabled" .) "true") (eq (include "ansibleforms.rte.enabled" .) "true") -}}
+{{- if and $runs (dig "rte" "podPerJob" "enabled" true $containers) -}}true{{- else -}}false{{- end -}}
 {{- end -}}
 
 {{- /*
-  The runner pod's service account: containers.server.serviceAccountName, else with the Go
-  Runner the one the chart makes (<release>-rte), else the namespace default.
+  The service account of the pod the RTE runs in, the server's or the runner's:
+  containers.server.serviceAccountName, else with the Go Runner the one the chart makes
+  (<release>-rte), else the namespace default.
 */}}
-{{- define "ansibleforms.runner.serviceAccountName" -}}
+{{- define "ansibleforms.rte.serviceAccountName" -}}
 {{- $named := dig "server" "serviceAccountName" "" (.Values.containers | default dict) -}}
 {{- if $named -}}{{ $named }}
-{{- else if eq (include "ansibleforms.runner.podPerJob" .) "true" -}}{{ include "ansibleforms.runner.fullname" . }}
+{{- else if eq (include "ansibleforms.rte.podPerJob" .) "true" -}}{{ include "ansibleforms.runner.fullname" . }}
 {{- else -}}default{{- end -}}
 {{- end -}}
 
-{{- /* The runner's Deployment, and the prefix of its claim */}}
+{{- /* The labels of the RTE's own objects (its RBAC): the runner's in runner mode, else the server's */}}
+{{- define "ansibleforms.rte.labels" -}}
+{{- if eq (include "ansibleforms.runner.enabled" .) "true" -}}
+{{ include "ansibleforms.runner.labels" . }}
+{{- else -}}
+{{ include "ansibleforms.server.labels" . }}
+{{- end -}}
+{{- end -}}
+
+{{- /*
+  The Go Runner's environment, the same in the server pod and in runner mode: the engine, the
+  jobs' image, its own image (its binary copied into each job's pod), the jobs' pull secrets,
+  the paths of its container mounted into every job's pod (RTE_JOB_MOUNTS), and its own pod's
+  name, which it reads those volumes from. Each mount is checked here, so a path the Runner
+  would refuse at its first job is refused at render time instead.
+*/}}
+{{- define "ansibleforms.rte.goEnv" -}}
+{{- $containers := (.Values.containers | default dict) -}}
+{{- $rte := ($containers.rte | default dict) -}}
+{{- $server := ($containers.server | default dict) -}}
+{{- $podPerJob := ($rte.podPerJob | default dict) -}}
+- name: RTE_ENGINE
+  value: "kubernetes"
+- name: RTE_IMAGE
+  value: {{ $rte.image | required "containers.rte.image is required: the jobs' pods run it" | quote }}
+- name: RTE_RUNNER_IMAGE
+  value: {{ $podPerJob.image | required "containers.rte.podPerJob.image is required with containers.rte.podPerJob.enabled" | quote }}
+{{- $pull := list }}
+{{- range ($server.imagePullSecrets | default .Values.imagePullSecrets) }}
+{{- $pull = append $pull .name }}
+{{- end }}
+{{- if $pull }}
+- name: RTE_IMAGE_PULL_SECRETS
+  value: {{ join "," $pull | quote }}
+{{- end }}
+{{- $mounts := list }}
+{{- range $i, $m := ($podPerJob.mounts | default list) }}
+{{- $from := toString ($m.path | default "") }}
+{{- $to := toString ($m.mountPath | default "") }}
+{{- if not (and (regexMatch "^/[^,:]*$" $from) (regexMatch "^/[^,:]*$" $to)) }}
+{{- fail (printf "\n\ncontainers.rte.podPerJob.mounts[%d] is path %q, mountPath %q.\n\nBoth are absolute paths without a comma or a colon: path in the RTE container, on one of its volumes, and mountPath in each job's pod.\n" $i $from $to) }}
+{{- end }}
+{{- $mounts = append $mounts (printf "%s:%s%s" $from $to (ternary ":rw" "" (eq (toString $m.readWrite) "true"))) }}
+{{- end }}
+{{- if $mounts }}
+- name: RTE_JOB_MOUNTS
+  value: {{ join "," $mounts | quote }}
+{{- end }}
+- name: POD_NAME
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.name
+{{- end -}}
+
+{{- /* The runner's Deployment, the prefix of its claim, and the RTE's RBAC in both modes */}}
 {{- define "ansibleforms.runner.fullname" -}}
 {{- printf "%s-rte" (include "ansibleforms.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
