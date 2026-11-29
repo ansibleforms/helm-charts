@@ -143,6 +143,34 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end -}}
 
 {{- /*
+  The annotations of what holds the data: the PVCs and the Secrets of generated keys.
+  commonAnnotations, and helm.sh/resource-policy: keep while keepOnUninstall is on (the
+  default), so helm uninstall leaves them and a reinstall of the release picks them up by
+  name. Helm reads the policy from the chart's own templates only, which is why it is
+  here and not something an uninstall could add. A resource-policy of commonAnnotations
+  gives way to it rather than writing the key twice.
+*/}}
+{{- define "ansibleforms.keepOnUninstall" -}}
+{{- /* Left out (a --set keepOnUninstall=null) it is the default: kept */ -}}
+{{- ne (toString (index .Values "keepOnUninstall")) "false" -}}
+{{- end -}}
+
+{{- define "ansibleforms.keptAnnotations" -}}
+{{- $common := .Values.commonAnnotations | default dict -}}
+{{- if eq (include "ansibleforms.keepOnUninstall" .) "true" -}}
+{{- $common = omit $common "helm.sh/resource-policy" -}}
+helm.sh/resource-policy: keep
+{{- with $common }}
+{{ toYaml . }}
+{{- end }}
+{{- else -}}
+{{- with $common }}
+{{- toYaml . }}
+{{- end }}
+{{- end -}}
+{{- end -}}
+
+{{- /*
   Pod level scheduling, shared by both Deployments. Reads its settings from the
   component passed in as .component, with .root carrying the top of the chart so
   the release wide imagePullSecrets is still reachable.

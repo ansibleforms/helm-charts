@@ -324,6 +324,65 @@ jobs:
       # SETGID for newuidmap, and nothing more; with builder.buildkitHost it needs none of it
       # and the pod is what restricted asks. Runner mode and builder mode together are refused
       # (tests/values/refused).
+      # helm uninstall leaves a resource only when the chart's own template carries
+      # helm.sh/resource-policy: keep; nothing added at uninstall time counts. So every
+      # PVC and the <release>-keys Secret carry it in each mode, the generated
+      # <release>-secrets too, and keepOnUninstall: false takes it off all of them.
+      - name: The volumes and the generated keys are kept on uninstall
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import subprocess, sys, yaml
+
+          def render(*args):
+              out = subprocess.run(["helm", "template", "kp", ".", *args], capture_output=True, text=True)
+              if out.returncode:
+                  sys.exit(f"::error::Did not render with {args}:\n{out.stderr}")
+              return [d for d in yaml.safe_load_all(out.stdout) if d]
+
+          app = ["--values", "ci/no-ingress-values.yaml"]
+          modes = {
+              "the app": (app, {"PersistentVolumeClaim/kp-mysql-pvc", "PersistentVolumeClaim/kp-server-pvc",
+                                "Secret/kp-keys"}),
+              "runner mode": (["--set", "runner.enabled=true", "--set", "runner.appUrl=https://forms.example.com",
+                               "--set", "applications.rte.token=ci-not-a-real-rte-token"],
+                              {"PersistentVolumeClaim/kp-rte-pvc", "Secret/kp-keys"}),
+              "builder mode": (["--set", "builder.enabled=true", "--set", "builder.appUrl=https://forms.example.com",
+                                "--set", "builder.token=ci-not-a-real-builder-token"],
+                               {"PersistentVolumeClaim/kp-builder-pvc", "Secret/kp-keys"}),
+          }
+          failures = []
+          for mode, (args, expected) in modes.items():
+              for keep in (True, False):
+                  docs = render(*args, "--set", f"keepOnUninstall={str(keep).lower()}",
+                                "--set", "commonAnnotations.example\\.com/owner=ci")
+                  kept = set()
+                  for d in docs:
+                      notes = d["metadata"].get("annotations") or {}
+                      if notes.get("helm.sh/resource-policy") == "keep":
+                          kept.add(f"{d['kind']}/{d['metadata']['name']}")
+                      if d["kind"] in ("PersistentVolumeClaim", "Secret") and notes.get("example.com/owner") != "ci":
+                          failures.append(f"{mode}: {d['kind']}/{d['metadata']['name']} lost commonAnnotations")
+                  want = expected if keep else set()
+                  if kept != want:
+                      failures.append(f"{mode}, keepOnUninstall={keep}: kept {sorted(kept)}, expected {sorted(want)}")
+          # The generated <release>-secrets is kept with the rest, and only when generated
+          import json
+          for keep in (True, False):
+              out = subprocess.run(["helm", "template", "kp", ".", *app, "--set", "secrets.generate=true",
+                                    "--set", f"keepOnUninstall={str(keep).lower()}", "--show-only", "templates/secrets.yaml"],
+                                   capture_output=True, text=True)
+              if out.returncode:
+                  sys.exit(f"::error::secrets.generate did not render:\n{out.stderr}")
+              notes = yaml.safe_load(out.stdout)["metadata"].get("annotations") or {}
+              if (notes.get("helm.sh/resource-policy") == "keep") != keep:
+                  failures.append(f"generated <release>-secrets, keepOnUninstall={keep}: annotations {notes}")
+          if failures:
+              print("\n".join(f"::error::{f}" for f in failures))
+              sys.exit(1)
+          print("Every PVC and generated Secret is kept on uninstall, and none with keepOnUninstall off.")
+          PY
+
       - name: Builder mode renders the builder and nothing of the app
         run: |
           set -euo pipefail
@@ -1418,13 +1477,22 @@ jobs:
             echo "::error::Generation recycled the pods on an upgrade that changed nothing."; exit 1; }
           echo "Stable across two upgrades, and nothing was recycled."
 
-          # helm.sh/resource-policy: keep means uninstall leaves it, so a
-          # reinstall finds the same key and whatever it encrypted still opens.
-          helm uninstall generated --namespace generated
-          kubectl -n generated get secret generated-secrets >/dev/null || {
-            echo "::error::uninstall removed the generated Secret. A reinstall would lose the data."
-            exit 1; }
-          kubectl -n generated delete pvc --all --wait=true
+          # helm.sh/resource-policy: keep means uninstall leaves the Secrets and the
+          # volumes, so a reinstall finds the same keys and the same data, and whatever
+          # the key encrypted still opens.
+          volumes() {
+            kubectl -n generated get pvc generated-mysql-pvc generated-server-pvc \
+              -o jsonpath='{.items[*].spec.volumeName}'
+          }
+          volumes_before="$(volumes)"
+          kubectl -n generated exec deploy/generated-mysql -- sh -c \
+            'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -e "CREATE TABLE AnsibleForms.ci_kept (v varchar(8)); INSERT INTO AnsibleForms.ci_kept VALUES (\"kept\")"'
+          helm uninstall generated --namespace generated --wait
+          for kind in secret/generated-secrets secret/generated-keys pvc/generated-mysql-pvc pvc/generated-server-pvc; do
+            kubectl -n generated get "$kind" >/dev/null || {
+              echo "::error::uninstall removed $kind. A reinstall would lose the data."
+              exit 1; }
+          done
           helm install generated . --namespace generated \
             --values ci/no-ingress-values.yaml \
             --set applications.mysql.password=null \
@@ -1436,7 +1504,35 @@ jobs:
             --set secrets.generate=true --wait --timeout 12m
           [ "$(read_key ENCRYPTION_SECRET)" = "$before" ] || {
             echo "::error::A reinstall generated a different key."; exit 1; }
-          echo "A reinstall picked the same key back up."
+          [ "$(read_keys ACCESS_TOKEN_SECRET)" = "$session" ] && [ "$(read_keys RTE_TOKEN)" = "$token" ] || {
+            echo "::error::A reinstall generated different keys in generated-keys."; exit 1; }
+          [ "$(volumes)" = "$volumes_before" ] || {
+            echo "::error::A reinstall got new volumes ($(volumes)), not the kept $volumes_before."; exit 1; }
+          kept="$(kubectl -n generated exec deploy/generated-mysql -- sh -c \
+            'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT v FROM AnsibleForms.ci_kept"')"
+          [ "$kept" = "kept" ] || {
+            echo "::error::The database a reinstall found is not the one kept: ${kept:-no row}."; exit 1; }
+          echo "A reinstall picked the same keys, volumes and data back up."
+
+          # keepOnUninstall: false leaves nothing behind
+          helm uninstall generated --namespace generated --wait
+          kubectl -n generated delete pvc,secret -l app.kubernetes.io/instance=generated --wait=true
+          helm install generated . --namespace generated \
+            --values ci/no-ingress-values.yaml --set keepOnUninstall=false --wait --timeout 12m >/dev/null
+          helm uninstall generated --namespace generated --wait
+          left="$(kubectl -n generated get pvc,secret -l app.kubernetes.io/instance=generated -o name)"
+          [ -z "$left" ] || {
+            echo "::error::keepOnUninstall=false still left $left."; exit 1; }
+          echo "With keepOnUninstall off, uninstall left nothing."
+          helm install generated . --namespace generated \
+            --values ci/no-ingress-values.yaml \
+            --set applications.mysql.password=null \
+            --set applications.server.env.ADMIN_PASSWORD=null \
+            --set applications.server.env.ENCRYPTION_SECRET=null \
+            --set applications.mysql.user=null \
+            --set applications.server.env.ACCESS_TOKEN_SECRET=null \
+            --set applications.rte.token=null \
+            --set secrets.generate=true --wait --timeout 12m >/dev/null
 
           helm test generated --namespace generated --logs
           helm uninstall generated --namespace generated

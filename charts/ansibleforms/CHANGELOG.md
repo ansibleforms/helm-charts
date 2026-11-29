@@ -16,6 +16,10 @@
 
 ### Added
 
+- **`helm uninstall` keeps the data:** every PVC the chart makes and the `<release>-keys` Secret are
+  annotated `helm.sh/resource-policy: keep`, as the generated `<release>-secrets` already was, so a
+  reinstall of the release picks up the same database, volumes and tokens. `keepOnUninstall: false`
+  turns it off. See [Uninstalling](README.md#uninstalling).
 - **Builder mode:** `builder.enabled` installs only the
   [RTE builder](https://github.com/ansibleforms/builder), which joins an app installed elsewhere and
   builds the Designer's RTE images. Its rootless BuildKit needs a namespace at the privileged Pod
