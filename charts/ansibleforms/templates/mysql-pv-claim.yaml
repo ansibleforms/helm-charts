@@ -11,7 +11,7 @@ metadata:
   name: {{ include "ansibleforms.mysql.pvcName" . }}
   labels:
     {{- include "ansibleforms.mysql.labels" . | nindent 4 }}
-  {{- with (include "ansibleforms.annotations" .) }}
+  {{- with (include "ansibleforms.keptAnnotations" .) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}

@@ -138,8 +138,9 @@ values.yaml itself and in the [README](README.md).
 | ingress.path | string | `"/"` | Path of the Ingress rule. |
 | ingress.pathType | string | `"Prefix"` | pathType of the Ingress rule. |
 | ingress.tls.enabled | bool | `true` | Enable TLS on the Ingress. |
+| keepOnUninstall | bool | `true` | Annotate the PVCs and generated Secrets helm.sh/resource-policy: keep, so helm uninstall leaves them. |
 | mysql.config | string | `"[mysqld]\n"` | my.cnf for the bundled MySQL, mounted over /etc/mysql/my.cnf. |
-| mysql.enabled | bool | `true` | Deploy the bundled MySQL. Off to use an existing database (deletes the MySQL PVC on an existing release). |
+| mysql.enabled | bool | `true` | Deploy the bundled MySQL. Off to use an existing database (an existing release leaves its MySQL PVC behind). |
 | nameOverride | string | `""` | Overrides the app.kubernetes.io/name label. |
 | networkPolicy.enabled | bool | `false` | Only the server of this release may connect to the bundled MySQL. Needs a CNI that enforces NetworkPolicy. |
 | networkPolicy.mysqlExtraFrom | list | `[]` | Extra NetworkPolicyPeer entries allowed to reach MySQL. |

@@ -417,10 +417,10 @@ returns rubbish instead of raising anything. For GitOps use
 with Vault, Sealed Secrets and SOPS are for, and the chart never touches a
 Secret it did not create.
 
-The generated Secret is annotated `helm.sh/resource-policy: keep`, so
-`helm uninstall` leaves it behind and a reinstall picks the same key back up.
-Delete it by hand when you really do mean to start over. It exists nowhere else:
-back it up.
+The generated Secret is annotated `helm.sh/resource-policy: keep` (`keepOnUninstall`),
+so `helm uninstall` leaves it behind and a reinstall picks the same key back up.
+Delete it by hand when you really do mean to start over (see
+[Uninstalling](#uninstalling)). It exists nowhere else: back it up.
 
 `ENCRYPTION_SECRET` is generated at exactly 32 characters, which is what
 AnsibleForms uses as an aes-256 key. Shorter and it pads the rest with a
@@ -497,8 +497,9 @@ AnsibleForms schema, from 6.x for example, it migrates that schema forward
 instead. Set `ALLOW_SCHEMA_CREATION: 0` under `applications.server.env` to stop
 it from ever creating a schema on its own.
 
-**Disabling MySQL on a release that already runs it deletes the PVC**, and with
-a reclaim policy of `Delete` the data goes with it. Take a dump first.
+**Disabling MySQL on a release that already runs it leaves its PVC behind**, no longer part of
+the release, as [Uninstalling](#uninstalling) does. With `keepOnUninstall: false` it deletes the
+PVC, and with a reclaim policy of `Delete` the data goes with it. Take a dump first.
 
 ### 8. Serving HTTPS behind an ingress
 
@@ -1084,6 +1085,34 @@ answers 200 quite happily with a database it cannot reach behind it, which is
 the failure people actually run into. The test pod runs with the same security
 context as the rest of the chart, so it works where the restricted Pod Security
 Standard is enforced. `tests.enabled: false` turns it off.
+
+## Uninstalling
+
+`helm uninstall` removes the release but leaves its data behind: every PersistentVolumeClaim the chart
+made (MySQL's `<release>-mysql-pvc` and the server's `<release>-server-pvc`, a Runner's
+`<release>-rte-pvc`, a builder's `<release>-builder-pvc`), the `<release>-keys` Secret, and the
+`<release>-secrets` Secret when the chart generated it (`secrets.generate`).
+
+```bash
+helm uninstall ansibleforms --namespace ansibleforms
+```
+
+They carry `helm.sh/resource-policy: keep`, and keep the release's ownership annotations, so installing
+the same release into the same namespace again takes them back as they are: the same database, the
+same encryption key, and for a Runner or a builder the same `RTE_TOKEN` the app approved it with. Helm
+honours the policy only when the chart's own templates carry it, which is why it is a value,
+`keepOnUninstall` (on by default), and not something an uninstall can add. Set it to `false` before
+installing and `helm uninstall` deletes them with the rest.
+
+To delete what was kept, once you are sure the data can go:
+
+```bash
+kubectl delete pvc,secret -l app.kubernetes.io/instance=<release> -n <namespace>
+```
+
+Or delete the namespace, which takes everything in it. A volume whose StorageClass has the
+`Retain` reclaim policy stays as a PersistentVolume after its claim goes: delete it with `kubectl
+delete pv` if you mean to.
 
 ## Values are validated
 

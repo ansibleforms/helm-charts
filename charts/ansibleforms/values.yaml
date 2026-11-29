@@ -33,6 +33,27 @@ commonAnnotations: {}
 #   example.com/owner: platform@example.com
 
 # ==============================================================================
+# KEEPING THE DATA ON UNINSTALL
+# ==============================================================================
+# The volumes the chart creates (MySQL's, the server's, a runner's or a builder's)
+# and the <release>-keys Secret are annotated helm.sh/resource-policy: keep, so
+# `helm uninstall` leaves them behind. A reinstall of the same release into the
+# same namespace finds them by name and carries on with the same data and tokens:
+# the app knows a runner or a builder by its RTE_TOKEN, and its MySQL data opens
+# only with the password and the ENCRYPTION_SECRET it was written with. The
+# generated <release>-secrets (secrets.generate) is kept likewise.
+#
+# Helm honours the annotation only when the chart's own templates carry it, so
+# it cannot be added at uninstall time: set this to false before installing for
+# an uninstall that deletes everything. Kept, they are deleted with
+#
+#   kubectl delete pvc,secret -l app.kubernetes.io/instance=<release> -n <namespace>
+#
+# or with the namespace.
+# -- Annotate the PVCs and generated Secrets helm.sh/resource-policy: keep, so helm uninstall leaves them.
+keepOnUninstall: true
+
+# ==============================================================================
 # PULLING THE IMAGES
 # ==============================================================================
 # Secrets used to pull both images, for a private registry or a mirror. The
@@ -223,10 +244,11 @@ builder:
 # reach it. The Deployment, Service, PVC and the two ConfigMaps are then all
 # skipped, so nothing has to be cleaned up afterwards.
 #
-# Careful with an existing release: disabling this deletes the MySQL PVC and,
-# with a reclaim policy of Delete, the data along with it. Take a dump first.
+# On an existing release, disabling this leaves the MySQL PVC behind, no longer
+# part of the release (keepOnUninstall); with keepOnUninstall off it deletes the
+# PVC and, with a reclaim policy of Delete, the data along with it. Take a dump first.
 mysql:
-  # -- Deploy the bundled MySQL. Off to use an existing database (deletes the MySQL PVC on an existing release).
+  # -- Deploy the bundled MySQL. Off to use an existing database (an existing release leaves its MySQL PVC behind).
   enabled: true
 
   # The my.cnf of the bundled database. Mounted over /etc/mysql/my.cnf, which
@@ -1016,7 +1038,7 @@ secrets:
   # existingSecret at it. External Secrets with Vault, Sealed Secrets and SOPS
   # all fit that shape, and the chart never touches a Secret it did not make.
   #
-  # The generated Secret is annotated helm.sh/resource-policy: keep, so
+  # The generated Secret is annotated helm.sh/resource-policy: keep (keepOnUninstall), so
   # `helm uninstall` leaves it behind and a reinstall picks the same values back
   # up rather than quietly making the old data unreadable. Delete it by hand
   # when you really do mean to start over.

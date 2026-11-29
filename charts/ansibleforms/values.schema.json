@@ -51,6 +51,9 @@
         ]
       }
     },
+    "keepOnUninstall": {
+      "type": "boolean"
+    },
     "imagePullSecrets": {
       "type": [
         "array",
