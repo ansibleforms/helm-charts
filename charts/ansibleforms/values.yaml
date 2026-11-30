@@ -799,6 +799,12 @@ containers:
       #   - path: /app/dist/persistent/vars
       #     mountPath: /vars
       #     readWrite: true
+      #   - path: /app/dist/persistent/ansible/roles         # the shared roles, read-only
+      #     mountPath: /etc/ansible/roles
+      #   - path: /app/dist/persistent/ansible/collections   # the shared collections, read-only
+      #     mountPath: /etc/ansible/collections
+      # A path must exist on the volume first, or Kubernetes makes it an empty folder owned by
+      # root (an ansible.cfg mounted that way breaks every job).
 
     # The chart registers the RTE with the app through a config seed: an RTE credential with
     # the token and http://127.0.0.1:<port>, and a runner named after runnerName, type rte,
