@@ -11,7 +11,8 @@
   token. See [A pod per job](README.md#a-pod-per-job).
 - **Upgrading:** the jobs no longer run on the app's volume. A playbook that read files from it
   outside its repository (the SSH key at `/home/node/.ssh`, vars files) needs them in its
-  repository or image, or in `containers.rte.podPerJob.mounts`. Set
+  repository or image, or in `containers.rte.podPerJob.mounts`, as do the shared roles and
+  collections under `/app/dist/persistent/ansible`, which values.yaml shows how to mount. Set
   `containers.rte.podPerJob.enabled: false` to keep the RTE in Node.js exactly as before.
 
 ### Added
