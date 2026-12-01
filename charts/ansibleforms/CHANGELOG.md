@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## 7.9.0
+
+AnsibleForms 7.9.0.
 
 ### Changed
 
+- **The default image is AnsibleForms 7.9.0**,
+  `ghcr.io/ansibleforms/ansibleforms:7.9.0` (the RTE alike), and `appVersion` follows. See the
+  [7.9.0 release notes](https://github.com/ansibleforms/ansibleforms/releases/tag/7.9.0).
 - **A pod per job, by default:** the RTE in the server pod and in runner mode is now the
   [RTE Runner written in Go](https://github.com/ansibleforms/runner), which runs each job in a pod
   of its own from `containers.rte.image` and streams it the job's files, as AWX does. The chart
