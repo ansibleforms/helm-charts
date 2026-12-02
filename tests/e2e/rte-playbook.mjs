@@ -86,7 +86,9 @@ for (let i = 0; i < 90; i++) {
   const output = String(job.output || "");
   console.log(`Job ${launched.id} ended ${job.status}`);
   if (job.status !== "success") fail(`The playbook job ended ${job.status}:\n${output}`);
-  if (!output.includes("Running on RTE")) fail(`The job did not run on the RTE:\n${output}`);
+  // the Node RTE says "Running on RTE", the Go Runner (the chart's default since 7.9.0) "Running on
+  // runner <name> (<mode>)" : either says the job ran on the chart's own runner
+  if (!/Running on (RTE|runner )/.test(output)) fail(`The job did not run on the RTE:\n${output}`);
   const mode = target ? "outbound" : "inbound";
   if (!output.includes(`(${mode})`)) fail(`The job did not go over the ${mode} socket:\n${output}`);
   if (!output.includes("RTE says hello-from-ci")) fail(`The playbook output is missing:\n${output}`);
