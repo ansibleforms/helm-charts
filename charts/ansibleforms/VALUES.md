@@ -34,7 +34,7 @@ values.yaml itself and in the [README](README.md).
 | builder.extraEnv | list | `[]` | Extra env entries for the builder, written after the generated ones so they win. |
 | builder.extraEnvFrom | list | `[]` | ConfigMaps or Secrets injected as environment into the builder. |
 | builder.extraVolumeMounts | list | `[]` | Extra volume mounts for the builder, of the volumes in extraVolumes (a CA certificate). |
-| builder.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-builder:7.8.0"` | The builder's image. Keep it on the app's release. |
+| builder.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-builder:7.9.0"` | The builder's image. Keep it on the app's release. |
 | builder.imagePullPolicy | string | `"IfNotPresent"` | Builder image pull policy. |
 | builder.imagePullSecrets | list | `[]` | Pull secrets for the builder's image. Empty uses imagePullSecrets. |
 | builder.joinToken | string | `""` | A join token made with the app's API (POST /api/v2/runner/jointoken), approving it at once. Empty: it waits for an admin. |
@@ -81,11 +81,11 @@ values.yaml itself and in the [README](README.md).
 | containers.rte.extraEnv | list | `[]` | Extra env entries for the RTE, written after the generated ones so they win. |
 | containers.rte.extraEnvFrom | list | `[]` | ConfigMaps or Secrets injected as environment into the RTE. |
 | containers.rte.extraVolumeMounts | list | `[]` | Extra volume mounts for the RTE. |
-| containers.rte.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-full:7.8.0"` | The image the jobs run in (the Go Runner's RTE_IMAGE), or the Node.js RTE's own. Keep it on the app's release. |
+| containers.rte.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-full:7.9.0"` | The image the jobs run in (the Go Runner's RTE_IMAGE), or the Node.js RTE's own. Keep it on the app's release. |
 | containers.rte.imagePullPolicy | string | `"IfNotPresent"` | RTE image pull policy. |
 | containers.rte.liveness | object | `{"failureThreshold":3,"periodSeconds":30,"timeoutSeconds":5}` | RTE liveness probe (HTTP /live). |
 | containers.rte.podPerJob.enabled | bool | `true` | true runs the Go Runner, each job in a pod of its own; false the RTE in Node.js, every job in its container. |
-| containers.rte.podPerJob.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-runner:7.8.0"` | The Go Runner's image, copied into each job's pod too. Keep it on the app's release. |
+| containers.rte.podPerJob.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-runner:7.9.0"` | The Go Runner's image, copied into each job's pod too. Keep it on the app's release. |
 | containers.rte.podPerJob.mounts | list | `[]` | Paths of the RTE container mounted into every job's pod (RTE_JOB_MOUNTS). Empty: none. |
 | containers.rte.port | int | `8000` | Port the RTE listens on inside the pod. Any free port above 1024. |
 | containers.rte.resources | object | `{"limits":{"cpu":"2","memory":"2048Mi"},"requests":{"cpu":"250m","memory":"256Mi"}}` | RTE resources. |
@@ -96,7 +96,7 @@ values.yaml itself and in the [README](README.md).
 | containers.server.bindPrivilegedPorts | bool | `true` | Let the non-root server bind ports 80 and 443 (sets net.ipv4.ip_unprivileged_port_start). |
 | containers.server.extraEnv | list | `[]` | Extra env entries for the server, written after the generated ones so they win. |
 | containers.server.extraEnvFrom | list | `[]` | ConfigMaps or Secrets injected as environment into the server. |
-| containers.server.image | string | `"ghcr.io/ansibleforms/ansibleforms:7.8.0"` | AnsibleForms image. |
+| containers.server.image | string | `"ghcr.io/ansibleforms/ansibleforms:7.9.0"` | AnsibleForms image. |
 | containers.server.imagePullSecrets | list | `[]` | Pull secrets for the AnsibleForms image only; overrides imagePullSecrets. |
 | containers.server.initContainers | list | `[]` | Init containers for the server pod. |
 | containers.server.liveness | object | `{"failureThreshold":3,"initialDelaySeconds":15,"path":"/api/v2/live","periodSeconds":15,"timeoutSeconds":15}` | Server liveness probe (HTTP). The path is relative to BASE_URL. |
