@@ -678,9 +678,10 @@ The chart adds what the Runner needs to make those pods: a ServiceAccount, `<rel
 In the server pod only the runner's container gets the service account's token: the pod sets
 `automountServiceAccountToken: false` and the chart mounts the token into the runner alone, so the
 app, the half that faces the users, has no way to the Kubernetes API. The jobs' pods get no
-token at all, take the release's `imagePullSecrets` (`RTE_IMAGE_PULL_SECRETS`) and ask for no
-resources, so a LimitRange gives them its defaults. From Runner 7.9.0 on they run as uid 1000
-and meet the restricted Pod Security Standard; a namespace that enforces it refuses them before.
+token at all, take the release's `imagePullSecrets` (`RTE_IMAGE_PULL_SECRETS`) and ask for
+`containers.rte.podPerJob.resources`; left empty, they ask for nothing and a LimitRange gives them
+its defaults. From Runner 7.9.0 on they run as uid 1000 and meet the restricted Pod Security
+Standard; a namespace that enforces it refuses them before.
 
 **The volumes of the runner in the jobs.** A job's pod mounts no volume by default: its playbook
 sees the files the job brings (the playbook, its repository, its inventory) and what its image
@@ -704,6 +705,37 @@ containers:
 
 A claim that is only ReadWriteOnce, as `storages.server.accessMode` may be, pins every job's pod
 to the node of the runner's pod by a required node affinity; ReadWriteMany lets them run on any node.
+
+**Placing the jobs.** The jobs' pods take no scheduling from the runner's own pod
+(`containers.server`): `containers.rte.podPerJob` has its own `nodeSelector`, `tolerations`,
+`affinity`, `priorityClassName` and `resources`, passed to the Runner as `RTE_JOB_NODE_SELECTOR`,
+`RTE_JOB_TOLERATIONS`, `RTE_JOB_AFFINITY`, `RTE_JOB_PRIORITY_CLASS_NAME` and `RTE_JOB_RESOURCES`,
+read from Runner 7.10.0 on (an older Runner image ignores them). `resources` goes on the job's
+container and on its `agent` init container, so a namespace whose ResourceQuota requires them
+takes the pod. `nodeSelector` values are label values, so quote a number or a boolean (`'01'`,
+`'true'`). With a ReadWriteOnce claim in `mounts`, the runner's node is added to each required
+node term of `affinity`, so the pin still holds:
+
+```yaml
+containers:
+  rte:
+    podPerJob:
+      nodeSelector:
+        workload: jobs
+      tolerations:
+        - key: workload
+          operator: Equal
+          value: jobs
+          effect: NoSchedule
+      priorityClassName: ansible-jobs
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+        limits:
+          cpu: '2'
+          memory: 2048Mi
+```
 
 **The Node runner.** `containers.rte.podPerJob.enabled: false` runs the Node runner
 (`containers.rte.image` itself) exactly as before: every job runs in the runner's container, which
@@ -752,7 +784,8 @@ and kept across upgrades as for the runner in the server pod, or read from
 `applications.rte.token` or that Secret, as the chart asks. The container takes its image,
 resources, probes and extras from `containers.rte`, its environment from
 `applications.rte.env` (`HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `RTE_MAX_JOBS`),
-and the pod its scheduling and security context from `containers.server`.
+and the pod its scheduling and security context from `containers.server`. The jobs' pods take
+theirs from `containers.rte.podPerJob` (see [A pod per job](#a-pod-per-job)).
 
 **A pod per job.** By default the pod runs the [Runner written in Go](https://github.com/ansibleforms/runner)
 (`containers.rte.podPerJob.image`), as the server pod does: it runs each job in a pod of its own,
@@ -938,7 +971,9 @@ line where every `ps` in the container could read it. Replace the command with
 
 `nodeSelector`, `tolerations`, `affinity`, `topologySpreadConstraints` and
 `priorityClassName` are available on both components and passed through exactly
-as written, so anything Kubernetes accepts works. All empty by default.
+as written, so anything Kubernetes accepts works. All empty by default. The Go
+Runner's job pods take theirs from `containers.rte.podPerJob` instead (see
+[A pod per job](#a-pod-per-job)).
 
 ```yaml
 containers:

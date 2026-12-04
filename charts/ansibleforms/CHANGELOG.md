@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Placing the jobs' pods:** `containers.rte.podPerJob.nodeSelector`, `tolerations`, `affinity`,
+  `priorityClassName` and `resources` set where the Go Runner's job pods run and what their
+  containers ask for (`RTE_JOB_NODE_SELECTOR`, `RTE_JOB_TOLERATIONS`, `RTE_JOB_AFFINITY`,
+  `RTE_JOB_PRIORITY_CLASS_NAME`, `RTE_JOB_RESOURCES`, Runner 7.10.0; an older Runner image ignores
+  them). With a ReadWriteOnce mount, the runner's node is added to each required node term of
+  `affinity`. See [A pod per job](README.md#a-pod-per-job).
+
 ## 7.9.0
 
 AnsibleForms 7.9.0.

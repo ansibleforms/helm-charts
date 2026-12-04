@@ -1,0 +1,20 @@
+---
+# A label value is a string. Unquoted, 01 renders as the JSON number 1, which the Runner refuses
+# at its start (RTE_JOB_NODE_SELECTOR is a JSON object of strings), so the chart refuses it first.
+applications:
+  mysql:
+    password: ci-not-a-real-password
+    user: root
+  server:
+    env:
+      ADMIN_PASSWORD: ci-not-a-real-password
+      ENCRYPTION_SECRET: ci-not-a-real-secret
+      ACCESS_TOKEN_SECRET: ci-not-a-real-session-key
+  rte:
+    token: ci-not-a-real-rte-token
+
+containers:
+  rte:
+    podPerJob:
+      nodeSelector:
+        zone: 01

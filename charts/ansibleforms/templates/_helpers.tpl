@@ -624,9 +624,11 @@ runners:
 {{- /*
   The Go Runner's environment, the same in the server pod and in runner mode: the engine, the
   jobs' image, its own image (its binary copied into each job's pod), the jobs' pull secrets,
-  the paths of its container mounted into every job's pod (RTE_JOB_MOUNTS), and its own pod's
-  name, which it reads those volumes from. Each mount is checked here, so a path the Runner
-  would refuse at its first job is refused at render time instead.
+  the paths of its container mounted into every job's pod (RTE_JOB_MOUNTS), its own pod's
+  name, which it reads those volumes from, and where the jobs' pods run and what they ask for
+  (RTE_JOB_NODE_SELECTOR, _TOLERATIONS, _AFFINITY, _PRIORITY_CLASS_NAME, _RESOURCES). Each mount
+  is checked here, so a path the Runner would refuse at its first job is refused at render time
+  instead.
 */}}
 {{- define "ansibleforms.rte.goEnv" -}}
 {{- $containers := (.Values.containers | default dict) -}}
@@ -659,6 +661,26 @@ runners:
 {{- if $mounts }}
 - name: RTE_JOB_MOUNTS
   value: {{ join "," $mounts | quote }}
+{{- end }}
+{{- with $podPerJob.nodeSelector }}
+- name: RTE_JOB_NODE_SELECTOR
+  value: {{ toJson . | quote }}
+{{- end }}
+{{- with $podPerJob.tolerations }}
+- name: RTE_JOB_TOLERATIONS
+  value: {{ toJson . | quote }}
+{{- end }}
+{{- with $podPerJob.affinity }}
+- name: RTE_JOB_AFFINITY
+  value: {{ toJson . | quote }}
+{{- end }}
+{{- with $podPerJob.priorityClassName }}
+- name: RTE_JOB_PRIORITY_CLASS_NAME
+  value: {{ . | quote }}
+{{- end }}
+{{- with $podPerJob.resources }}
+- name: RTE_JOB_RESOURCES
+  value: {{ toJson . | quote }}
 {{- end }}
 - name: POD_NAME
   valueFrom:
