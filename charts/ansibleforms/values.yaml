@@ -106,7 +106,7 @@ imagePullSecrets: []
 #     --set runner.appUrl=https://forms.example.com \
 #     --set runner.joinToken=afj_...
 runner:
-  # -- true installs only a runner that dials an AnsibleForms app elsewhere: no app, no database, no ingress.
+  # -- true installs only an RTE (a Runner) that dials an AnsibleForms app elsewhere: no app, no database, no ingress.
   enabled: false
   # The address with its BASE_URL if the app has one. The RTE adds the socket's path to it
   # and dials it over wss:// (ws:// for an http address).
@@ -347,11 +347,11 @@ applications:
     # back. A new one on every sync would reach one container and not the other after a
     # restart, and every job would be refused with a 401, so the chart refuses to generate
     # it there: set it, or use containers.rte.existingTokenSecret.
-    # -- The runner's token (RTE_TOKEN), 16 characters or more. Empty generates one, which needs a cluster to read (not under helm template, Argo CD or Flux). Ignored with containers.rte.existingTokenSecret.
+    # -- RTE token, 16 characters or more. Empty generates one, which needs a cluster to read (not under helm template, Argo CD or Flux). Ignored with containers.rte.existingTokenSecret.
     token: ''
     # Settings that belong to the RTE now rather than to the app, such as ANSIBLE_PATH and
     # PROCESS_MAX_BUFFER. Move them here from applications.server.env.
-    # -- Environment variables for the runner (ANSIBLE_PATH, PROCESS_MAX_BUFFER, NODE_EXTRA_CA_CERTS and so on).
+    # -- Environment variables for the RTE (ANSIBLE_PATH, PROCESS_MAX_BUFFER, NODE_EXTRA_CA_CERTS and so on).
     env: {}
 
 # ==============================================================================
@@ -532,7 +532,7 @@ containers:
     # worker and the scheduler, AF_ROLE all) and its own RTE on the one shared volume,
     # and the chart does not split those roles over Deployments of their own, so a
     # second pod would not be a replica of the first. The schema refuses more than 1.
-    # -- Server replicas, 0 or 1. Each pod runs the whole app and its own runner; 0 stops it.
+    # -- Server replicas, 0 or 1. Each pod runs the whole app and its own RTE; 0 stops it.
     replicas: 1
 
     # Accepts either "Recreate" / "RollingUpdate" or the Kubernetes shape
@@ -754,13 +754,13 @@ containers:
   # and ansibleforms-rte-core to build a smaller one with only what your playbooks use. Its
   # examples/rte folder has Dockerfiles to start from; point image at what you build.
   rte:
-    # -- Run a runner next to the app. Without it, playbook forms need a runner added by hand.
+    # -- Run the RTE next to the app. Without it, playbook forms need a runner added by hand.
     enabled: true
-    # -- The image the jobs run in (the Go Runner's RTE_IMAGE), or the Node runner's own. Keep it on the app's release.
+    # -- The image the jobs run in (the Go Runner's RTE_IMAGE), or the Node.js RTE's own. Keep it on the app's release.
     image: ghcr.io/ansibleforms/ansibleforms-rte-full:7.9.0
     # -- RTE image pull policy.
     imagePullPolicy: IfNotPresent
-    # -- Port the runner listens on inside the pod. Any free port above 1024.
+    # -- Port the RTE listens on inside the pod. Any free port above 1024.
     port: 8000
 
     # A pod per job, as AWX runs its jobs. The container is the RTE Runner written in Go
@@ -779,7 +779,7 @@ containers:
     # false runs the RTE in Node.js, image itself, exactly as before: every job runs in the
     # RTE's container, on the app's volume in the server pod, and no RBAC is rendered.
     podPerJob:
-      # -- true runs the Go Runner, each job in a pod of its own; false the Node runner, every job in its container.
+      # -- true runs the Go Runner, each job in a pod of its own; false the RTE in Node.js, every job in its container.
       enabled: true
       # -- The Go Runner's image, copied into each job's pod too. Keep it on the app's release.
       image: ghcr.io/ansibleforms/ansibleforms-rte-runner:7.9.0
@@ -792,7 +792,7 @@ containers:
       #
       # A claim that is only ReadWriteOnce, as storages.server.accessMode may be, pins every
       # job's pod to the node of the RTE's pod. ReadWriteMany lets them run on any node.
-      # -- Paths of the runner's container mounted into every job's pod (RTE_JOB_MOUNTS). Empty: none.
+      # -- Paths of the RTE container mounted into every job's pod (RTE_JOB_MOUNTS). Empty: none.
       mounts: []
       #   - path: /home/node/.ssh          # in the RTE container, on one of its volumes
       #     mountPath: /home/node/.ssh     # in each job's pod
@@ -815,14 +815,14 @@ containers:
     # applications.server.env or containers.server.extraEnv), add the runner yourself: in
     # your seed (the chart's NOTES show how, with password: ${RTE_TOKEN}), or under
     # Connections > Runners with an RTE credential holding that address and the token.
-    # -- Register the runner as the app's default one through a config seed. Off, add the runner yourself (the NOTES show how).
+    # -- Register the RTE as the app's default runner through a config seed. Off, add the runner yourself (the NOTES show how).
     seedRunner: true
     # -- Name of the runner the seed creates.
     runnerName: rte
 
     # A Secret you manage yourself that holds the token, for Argo CD and Flux, which render
     # without a cluster to read: the chart refuses to generate a token there.
-    # -- Existing Secret holding the runner's token. Empty uses the <release>-keys Secret.
+    # -- Existing Secret holding the RTE token. Empty uses the <release>-keys Secret.
     existingTokenSecret: ''
     # -- Key of the token in existingTokenSecret.
     existingTokenSecretKey: RTE_TOKEN
@@ -830,7 +830,7 @@ containers:
     # The RTE in Node.js runs every playbook in this container, so it needs room. The Go
     # Runner needs far less: its jobs run in their own pods, which ask for no resources and
     # so take the namespace's LimitRange defaults, if any.
-    # -- Runner resources.
+    # -- RTE resources.
     resources:
       limits:
         cpu: '2'
@@ -844,25 +844,25 @@ containers:
     # budget, 300s here, leaves room for a slow image pull or a slow node. The liveness
     # probe asks /live. There is no readiness probe on purpose: the app keeps
     # serving while the RTE restarts, and a job started then fails with a reason.
-    # -- Runner startup probe (HTTP /ready); failureThreshold x periodSeconds is the budget.
+    # -- RTE startup probe (HTTP /ready); failureThreshold x periodSeconds is the budget.
     startup:
       initialDelaySeconds: 5
       periodSeconds: 5
       timeoutSeconds: 5
       failureThreshold: 60
-    # -- Runner liveness probe (HTTP /live).
+    # -- RTE liveness probe (HTTP /live).
     liveness:
       periodSeconds: 30
       timeoutSeconds: 5
       failureThreshold: 3
 
-    # -- Extra env entries for the runner, written after the generated ones so they win.
+    # -- Extra env entries for the RTE, written after the generated ones so they win.
     extraEnv: []
-    # -- ConfigMaps or Secrets injected as environment into the runner.
+    # -- ConfigMaps or Secrets injected as environment into the RTE.
     extraEnvFrom: []
     # Mounts of the volumes in extraVolumes: custom CA certificates, an ansible.cfg, a
     # folder of playbooks of your own.
-    # -- Extra volume mounts for the runner.
+    # -- Extra volume mounts for the RTE.
     extraVolumeMounts: []
 
 # ~~~~
