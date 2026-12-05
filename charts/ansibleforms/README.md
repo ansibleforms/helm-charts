@@ -579,21 +579,21 @@ Generating it needs the cluster, to read back what was generated before. Argo CD
 render with `helm template`, where there is none, so the chart refuses to generate it there
 and says which value to set, as it does for `secrets.generate`.
 
-## Running playbooks: the RTE
+## Running playbooks: the runner
 
-AnsibleForms 7 runs no playbook in the app: every playbook runs on an RTE (runtime
-environment). The chart runs one as a second container in the server pod, by default the
-[RTE Runner written in Go](https://github.com/ansibleforms/runner), which runs each job in a
-pod of its own from `ghcr.io/ansibleforms/ansibleforms-rte-full` (see [A pod per job](#a-pod-per-job)).
+AnsibleForms 7 runs no playbook in the app: every playbook runs on a runner. The chart runs
+one as a second container in the server pod, by default the
+[Runner written in Go](https://github.com/ansibleforms/runner), which runs each job in a pod of
+its own from the runtime environment `ghcr.io/ansibleforms/ansibleforms-rte-full` (see [A pod per job](#a-pod-per-job)).
 The app dials it on `127.0.0.1:8000` and keeps one WebSocket open (`RTE_MODE=inbound`): the
-job, its files, its output and its events go through it, so the RTE gets no database settings
+job, its files, its output and its events go through it, so the runner gets no database settings
 and no encryption key. No Service publishes that port, but it listens on the pod's address
 like any container, so other pods can reach it there: its socket needs the token, `/live` and
 `/ready` answer anybody, and `/metrics` answers only with `METRICS_TOKEN`.
 `networkPolicy.server` keeps other pods to the app's port.
 
-The chart also registers it for you. A config seed creates an RTE credential with the token
-and the address, and a runner named `rte`, type RTE, mode inbound, signing in with it and
+The chart also registers it for you. A config seed creates an AnsibleForms credential with the
+token and the address, and a runner named `rte`, type AnsibleForms, mode inbound, signing in with it and
 ticked as the default, so a playbook form runs on it without any setup. The seed re-applies
 it on every start, which is why the runner is read-only under Connections > Runners.
 
@@ -609,7 +609,7 @@ containers:
     image: ghcr.io/ansibleforms/ansibleforms-rte-full:7    # the image the jobs run in
     runnerName: rte
     podPerJob:
-      enabled: true                                          # false: the RTE in Node.js
+      enabled: true                                          # false: the Node runner
       image: ghcr.io/ansibleforms/ansibleforms-rte-runner:7
       mounts: []
 ```
@@ -617,11 +617,11 @@ containers:
 The RTE image holds what your playbooks need: ansible, the Python libraries and the
 collections. When yours need more, or less, build your own on one of the published layers,
 `ansibleforms-rte-full` or the smaller `ansibleforms-rte-core`, adding
-`RUN ansible-galaxy collection install ...` or `RUN pip install ...`. The app's
-[examples/rte](https://github.com/ansibleforms/ansibleforms/tree/main/examples/rte) has Dockerfiles to start from. Point `containers.rte.image` at it. Keep its release on the app's, or on one with the same
-RTE contract: Test connection under Connections > Runners shows both.
+`RUN ansible-galaxy collection install ...` or `RUN pip install ...`. The
+[ansibleforms/rte examples](https://github.com/ansibleforms/rte/tree/main/examples) have Dockerfiles to start from. Point `containers.rte.image` at it. Keep its release on the app's, or on one with the same
+runner contract: Test connection under Connections > Runners shows both.
 
-**The token.** The app signs in to the RTE's socket with it, and the RTE takes no job
+**The token.** The app signs in to the runner's socket with it, and the runner takes no job
 without it. Left empty, the chart generates one on the first install and keeps it across
 upgrades. Argo CD and Flux render with `helm template`, where the chart cannot read it back,
 and a token generated on every sync would let the two containers drift apart: after one of
@@ -630,11 +630,11 @@ refuses to generate it: set `applications.rte.token`, or point
 `containers.rte.existingTokenSecret` at a Secret you manage.
 
 With `containers.rte.seedRunner: false`, or a config seed of your own, add the runner
-yourself: in your seed, or under Connections > Runners with an RTE credential holding
+yourself: in your seed, or under Connections > Runners with an AnsibleForms credential holding
 `http://127.0.0.1:<port>` and the token. The chart's NOTES show both.
 
 **A config seed of your own.** The app reads one seed, from `CONFIG_SEED_PATH`. When you set
-it, the chart leaves the seed to you and passes the token to the app as `RTE_TOKEN`. The RTE
+it, the chart leaves the seed to you and passes the token to the app as `RTE_TOKEN`. The runner
 does not add itself, so declare it in your seed, with names of your choice:
 
 ```yaml
@@ -653,12 +653,12 @@ runners:
       is_default: true
 ```
 
-**Without the RTE.** `containers.rte.enabled: false` leaves it out, for an RTE you run
+**Without the runner.** `containers.rte.enabled: false` leaves it out, for a runner you run
 elsewhere or for AWX, AAP or Ascender only. Add those runners under Connections > Runners.
 
 ### A pod per job
 
-The RTE container is the Go Runner (`containers.rte.podPerJob.image`), and it runs no playbook
+The runner's container is the Go Runner (`containers.rte.podPerJob.image`), and it runs no playbook
 itself: each job gets a pod of its own in the release's namespace, from `containers.rte.image`
 (its `RTE_IMAGE`), removed once the job ends. The app sends the job's files over the socket and
 the Runner streams them to the job's pod, as AWX does with ansible-runner and receptor, so a job
@@ -675,16 +675,16 @@ The chart adds what the Runner needs to make those pods: a ServiceAccount, `<rel
 | `pods/attach` | create, get | Write the job on the pod's stdin |
 | `persistentvolumeclaims` | get | Read the access modes of the claims its mounts are on |
 
-In the server pod only the RTE container gets the service account's token: the pod sets
-`automountServiceAccountToken: false` and the chart mounts the token into the RTE alone, so the
+In the server pod only the runner's container gets the service account's token: the pod sets
+`automountServiceAccountToken: false` and the chart mounts the token into the runner alone, so the
 app, the half that faces the users, has no way to the Kubernetes API. The jobs' pods get no
 token at all, take the release's `imagePullSecrets` (`RTE_IMAGE_PULL_SECRETS`) and ask for no
 resources, so a LimitRange gives them its defaults. From Runner 7.9.0 on they run as uid 1000
 and meet the restricted Pod Security Standard; a namespace that enforces it refuses them before.
 
-**The volumes of the RTE in the jobs.** A job's pod mounts no volume by default: its playbook
+**The volumes of the runner in the jobs.** A job's pod mounts no volume by default: its playbook
 sees the files the job brings (the playbook, its repository, its inventory) and what its image
-holds. `containers.rte.podPerJob.mounts` gives every job's pod a path of the RTE container, read
+holds. `containers.rte.podPerJob.mounts` gives every job's pod a path of the runner's container, read
 only unless `readWrite` (`RTE_JOB_MOUNTS`, from Runner 7.9.0 on), like AWX's paths to expose to
 isolated jobs. The path is on one of its volumes: the app's, at `/app/dist/persistent` and
 `/home/node/.ssh`, or a Secret or ConfigMap of `extraVolumes` mounted with
@@ -695,7 +695,7 @@ containers:
   rte:
     podPerJob:
       mounts:
-        - path: /home/node/.ssh              # in the RTE container
+        - path: /home/node/.ssh              # in the runner's container
           mountPath: /home/node/.ssh         # in each job's pod
         - path: /app/dist/persistent/vars
           mountPath: /vars
@@ -703,23 +703,23 @@ containers:
 ```
 
 A claim that is only ReadWriteOnce, as `storages.server.accessMode` may be, pins every job's pod
-to the node of the RTE's pod by a required node affinity; ReadWriteMany lets them run on any node.
+to the node of the runner's pod by a required node affinity; ReadWriteMany lets them run on any node.
 
-**The RTE in Node.js.** `containers.rte.podPerJob.enabled: false` runs the RTE in Node.js
-(`containers.rte.image` itself) exactly as before: every job runs in the RTE's container, which
+**The Node runner.** `containers.rte.podPerJob.enabled: false` runs the Node runner
+(`containers.rte.image` itself) exactly as before: every job runs in the runner's container, which
 shares the app's volume and so sees the same playbooks, repositories, uploads and SSH key, and
 the chart renders no ServiceAccount, Role or RoleBinding.
 
-**Upgrading from a chart that ran the RTE in Node.js.** The jobs now run in pods of their own,
-sent their files, instead of in the RTE container on the app's volume. A playbook that read
+**Upgrading from a chart that ran the Node runner.** The jobs now run in pods of their own,
+sent their files, instead of in the runner's container on the app's volume. A playbook that read
 files from that volume outside its repository, such as the app's SSH key at `/home/node/.ssh`
 or vars files under `/app/dist/persistent`, needs them in its repository or its image, as the
-form's credentials, or listed in `containers.rte.podPerJob.mounts`. To keep the RTE in Node.js,
+form's credentials, or listed in `containers.rte.podPerJob.mounts`. To keep the Node runner,
 set `containers.rte.podPerJob.enabled: false` before upgrading.
 
 ## Installing a Runner on its own
 
-With `runner.enabled` the chart installs only an RTE, a Runner that dials an AnsibleForms
+With `runner.enabled` the chart installs only a runner that dials an AnsibleForms
 app installed elsewhere: another namespace, another cluster, a VM. It keeps one WebSocket
 open to the app (`RTE_MODE=outbound`), and the app sends it each job, with the job's files,
 over that socket. It needs no database, no encryption key and no inbound port, only its way
@@ -741,26 +741,26 @@ helm install runner1 ansibleforms/ansibleforms \
 | `runner.name` | The runner name it joins as (`RTE_NAME`). Empty: the release name |
 | `runner.joinToken` | A join token made with the app's API, read on the first start to be approved at once |
 | `runner.appTlsVerify` | `false` accepts the app's self-signed certificate (`APP_TLS_VERIFY=0`) |
-| `containers.rte.podPerJob.enabled` | `true` (the default) runs the Go Runner, a pod per job; `false` the RTE in Node.js |
+| `containers.rte.podPerJob.enabled` | `true` (the default) runs the Go Runner, a pod per job; `false` the Node runner |
 
 It renders one Deployment, `<release>-rte` (one replica, Recreate), a PVC for its spool and
 job files, `<release>-rte-pvc`, sized and classed by `storages.server`, and the
 `<release>-keys` Secret with its `RTE_TOKEN` and the join token, and with the Go Runner its
 ServiceAccount, Role and RoleBinding. The token is generated once
-and kept across upgrades as for the RTE in the server pod, or read from
+and kept across upgrades as for the runner in the server pod, or read from
 `containers.rte.existingTokenSecret`. Under `helm template`, Argo CD or Flux set
 `applications.rte.token` or that Secret, as the chart asks. The container takes its image,
 resources, probes and extras from `containers.rte`, its environment from
 `applications.rte.env` (`HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `RTE_MAX_JOBS`),
 and the pod its scheduling and security context from `containers.server`.
 
-**A pod per job.** By default the pod runs the [RTE Runner written in Go](https://github.com/ansibleforms/runner)
+**A pod per job.** By default the pod runs the [Runner written in Go](https://github.com/ansibleforms/runner)
 (`containers.rte.podPerJob.image`), as the server pod does: it runs each job in a pod of its own,
 in the release's namespace, from `containers.rte.image`, with the ServiceAccount, Role and
 RoleBinding described in [A pod per job](#a-pod-per-job). Its own pod keeps only its spool and its
 cache of the jobs' files. `containers.rte.podPerJob.mounts` gives the jobs paths of its volumes,
 its claim at `/app/dist/persistent` or a Secret or ConfigMap of `extraVolumes`, and
-`containers.rte.podPerJob.enabled: false` runs the RTE in Node.js instead, every job in its pod.
+`containers.rte.podPerJob.enabled: false` runs the Node runner instead, every job in its pod.
 
 **What a pod per job gives.** Every job starts from a clean container, and from AnsibleForms 7.9.0
 a form can name the image its jobs run in (`executionEnvironment`). A job's pod mounts no volume
@@ -777,7 +777,7 @@ Secret with it, since a new token is refused until an admin approves the runner 
 
 **Checking it.** `kubectl logs deploy/<release>-rte` says `dialing the app at ...` and then
 `connected to the app`, and the pod turns Ready once the app has welcomed it. Connections >
-Runners lists it as type RTE, mode outbound, connected while its socket is open; forms run
+Runners lists it as type AnsibleForms, mode outbound, connected while its socket is open; forms run
 on it with `runner: <name>`. `helm test` checks the app at `runner.appUrl` answers from the
 runner's namespace. With `networkPolicy.enabled` nothing may connect to the runner, and its
 way out is left open. On the app's side, a `networkPolicy.server` has to let it in.
@@ -803,7 +803,7 @@ helm install builder1 ansibleforms/ansibleforms \
 
 | Value | What it does |
 |-------|--------------|
-| `builder.enabled` | Installs only the builder: no app, no MySQL, no RTE, no Service, no Ingress |
+| `builder.enabled` | Installs only the builder: no app, no MySQL, no runner, no Service, no Ingress |
 | `builder.appUrl` | The app's address as people open it, with its `BASE_URL` if any (`CONTROLLER_URL`). Required |
 | `builder.name` | The builder name it joins as (`RTE_NAME`). Empty: the release name |
 | `builder.joinToken` | A join token made with the app's API, read on the first start to be approved at once |
