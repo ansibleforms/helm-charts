@@ -184,7 +184,7 @@ builder:
   # -- Another BuildKit to build with (BUILDKIT_HOST). Empty: its own rootless buildkitd.
   buildkitHost: ""
   # -- The builder's image. Keep it on the app's release.
-  image: ghcr.io/ansibleforms/ansibleforms-rte-builder:7.9.0
+  image: ghcr.io/ansibleforms/ansibleforms-rte-builder:7.10.0
   # -- Builder image pull policy.
   imagePullPolicy: IfNotPresent
   # -- Builder environment (HTTPS_PROXY, NO_PROXY, NODE_EXTRA_CA_CERTS, LOG_LEVEL), as name: value.
@@ -527,7 +527,7 @@ containers:
 
   server:
     # -- AnsibleForms image.
-    image: ghcr.io/ansibleforms/ansibleforms:7.9.0
+    image: ghcr.io/ansibleforms/ansibleforms:7.10.0
     # One pod or none. Each server pod runs the whole of AnsibleForms (the app, the
     # worker and the scheduler, AF_ROLE all) and its own RTE on the one shared volume,
     # and the chart does not split those roles over Deployments of their own, so a
@@ -757,7 +757,7 @@ containers:
     # -- Run the RTE next to the app. Without it, playbook forms need a runner added by hand.
     enabled: true
     # -- The image the jobs run in (the Go Runner's RTE_IMAGE), or the Node.js RTE's own. Keep it on the app's release.
-    image: ghcr.io/ansibleforms/ansibleforms-rte-full:7.9.0
+    image: ghcr.io/ansibleforms/ansibleforms-rte-full:7.10.0
     # -- RTE image pull policy.
     imagePullPolicy: IfNotPresent
     # -- Port the RTE listens on inside the pod. Any free port above 1024.
@@ -782,7 +782,7 @@ containers:
       # -- true runs the Go Runner, each job in a pod of its own; false the RTE in Node.js, every job in its container.
       enabled: true
       # -- The Go Runner's image, copied into each job's pod too. Keep it on the app's release.
-      image: ghcr.io/ansibleforms/ansibleforms-rte-runner:7.9.0
+      image: ghcr.io/ansibleforms/ansibleforms-rte-runner:7.10.0
       # A job's pod mounts no volume by default: its playbook sees the files the job brings
       # (the playbook, its repository, its inventory) and what image holds. mounts gives every
       # job's pod a path of the RTE container (RTE_JOB_MOUNTS, from Runner 7.9.0 on): one on
