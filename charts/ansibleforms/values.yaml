@@ -806,6 +806,40 @@ containers:
       # A path must exist on the volume first, or Kubernetes makes it an empty folder owned by
       # root (an ansible.cfg mounted that way breaks every job).
 
+      # Where the jobs' pods run and what they ask for, read from Runner 7.10.0 on (an older
+      # Runner image ignores them). These are the jobs' pods only: the runner's own pod takes its
+      # scheduling from containers.server, and resources further down are the runner container's,
+      # not the jobs'. A ReadWriteOnce claim in mounts still pins every job's pod to the runner's
+      # node: that node is added to each required node term of affinity.
+      # -- Job pods' nodeSelector (RTE_JOB_NODE_SELECTOR). Label values are strings: quote a number or a boolean, as in '01' or 'true'.
+      nodeSelector: {}
+      #   workload: jobs
+      # -- Job pods' tolerations (RTE_JOB_TOLERATIONS).
+      tolerations: []
+      #   - key: workload
+      #     operator: Equal
+      #     value: jobs
+      #     effect: NoSchedule
+      # -- Job pods' affinity (RTE_JOB_AFFINITY).
+      affinity: {}
+      #   nodeAffinity:
+      #     requiredDuringSchedulingIgnoredDuringExecution:
+      #       nodeSelectorTerms:
+      #         - matchExpressions:
+      #             - key: kubernetes.io/arch
+      #               operator: In
+      #               values: [amd64]
+      # -- Job pods' priority class (RTE_JOB_PRIORITY_CLASS_NAME).
+      priorityClassName: ''
+      # -- Requests and limits of the job's container and its agent init container (RTE_JOB_RESOURCES). Empty: the namespace's LimitRange defaults, if any.
+      resources: {}
+      #   requests:
+      #     cpu: 250m
+      #     memory: 512Mi
+      #   limits:
+      #     cpu: '2'
+      #     memory: 2048Mi
+
     # The chart registers the RTE with the app through a config seed: an RTE credential with
     # the token and http://127.0.0.1:<port>, and a runner named after runnerName, type rte,
     # mode inbound, signing in with it, ticked as the default. The seed re-applies them on
@@ -828,8 +862,8 @@ containers:
     existingTokenSecretKey: RTE_TOKEN
 
     # The RTE in Node.js runs every playbook in this container, so it needs room. The Go
-    # Runner needs far less: its jobs run in their own pods, which ask for no resources and
-    # so take the namespace's LimitRange defaults, if any.
+    # Runner needs far less: its jobs run in their own pods, which ask for
+    # podPerJob.resources; left empty, they take the namespace's LimitRange defaults.
     # -- RTE resources.
     resources:
       limits:

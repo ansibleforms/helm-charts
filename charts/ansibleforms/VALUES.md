@@ -84,9 +84,14 @@ values.yaml itself and in the [README](README.md).
 | containers.rte.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-full:7.9.0"` | The image the jobs run in (the Go Runner's RTE_IMAGE), or the Node.js RTE's own. Keep it on the app's release. |
 | containers.rte.imagePullPolicy | string | `"IfNotPresent"` | RTE image pull policy. |
 | containers.rte.liveness | object | `{"failureThreshold":3,"periodSeconds":30,"timeoutSeconds":5}` | RTE liveness probe (HTTP /live). |
+| containers.rte.podPerJob.affinity | object | `{}` | Job pods' affinity (RTE_JOB_AFFINITY). |
 | containers.rte.podPerJob.enabled | bool | `true` | true runs the Go Runner, each job in a pod of its own; false the RTE in Node.js, every job in its container. |
 | containers.rte.podPerJob.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-runner:7.9.0"` | The Go Runner's image, copied into each job's pod too. Keep it on the app's release. |
 | containers.rte.podPerJob.mounts | list | `[]` | Paths of the RTE container mounted into every job's pod (RTE_JOB_MOUNTS). Empty: none. |
+| containers.rte.podPerJob.nodeSelector | object | `{}` | Job pods' nodeSelector (RTE_JOB_NODE_SELECTOR). Label values are strings: quote a number or a boolean, as in '01' or 'true'. |
+| containers.rte.podPerJob.priorityClassName | string | `""` | Job pods' priority class (RTE_JOB_PRIORITY_CLASS_NAME). |
+| containers.rte.podPerJob.resources | object | `{}` | Requests and limits of the job's container and its agent init container (RTE_JOB_RESOURCES). Empty: the namespace's LimitRange defaults, if any. |
+| containers.rte.podPerJob.tolerations | list | `[]` | Job pods' tolerations (RTE_JOB_TOLERATIONS). |
 | containers.rte.port | int | `8000` | Port the RTE listens on inside the pod. Any free port above 1024. |
 | containers.rte.resources | object | `{"limits":{"cpu":"2","memory":"2048Mi"},"requests":{"cpu":"250m","memory":"256Mi"}}` | RTE resources. |
 | containers.rte.runnerName | string | `"rte"` | Name of the runner the seed creates. |

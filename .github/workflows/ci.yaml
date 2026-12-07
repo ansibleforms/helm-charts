@@ -160,12 +160,13 @@ jobs:
       # carries every runner option; the bare one is runner.enabled with the app's address
       # and nothing else, over the defaults (placeholder credentials and the Ingress on).
       # Both run the Go Runner, a pod per job, which is the default; "node rte" turns it off
-      # and gets the RTE in Node.js, with no RBAC at all.
+      # and gets the Node runner, with no RBAC at all and no RTE_JOB_* even though it sets
+      # podPerJob's scheduling values.
       - name: Runner mode renders the runner and nothing of the app
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import subprocess, sys, yaml
+          import json, subprocess, sys, yaml
 
           def render(*args):
               out = subprocess.run(["helm", "template", "rn", ".", *args],
@@ -196,8 +197,26 @@ jobs:
               "node rte": ["--set", "runner.enabled=true",
                            "--set", "runner.appUrl=https://forms.example.com",
                            "--set", "applications.rte.token=ci-not-a-real-rte-token",
-                           "--set", "containers.rte.podPerJob.enabled=false"],
+                           "--set", "containers.rte.podPerJob.enabled=false",
+                           "--set", "containers.rte.podPerJob.nodeSelector.workload=jobs",
+                           "--set", "containers.rte.podPerJob.priorityClassName=ansible-jobs",
+                           "--set", "containers.rte.podPerJob.resources.limits.memory=2Gi"],
+              "job scheduling": ["--set", "runner.enabled=true",
+                                 "--set", "runner.appUrl=https://forms.example.com",
+                                 "--set", "applications.rte.token=ci-not-a-real-rte-token",
+                                 "--set-json", 'containers.rte.podPerJob.nodeSelector={"workload":"jobs"}',
+                                 "--set-json", 'containers.rte.podPerJob.tolerations=[{"key":"workload","operator":"Exists","effect":"NoSchedule"}]',
+                                 "--set-json", 'containers.rte.podPerJob.affinity={"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{"nodeSelectorTerms":[{"matchExpressions":[{"key":"kubernetes.io/os","operator":"In","values":["linux"]}]}]}}}',
+                                 "--set", "containers.rte.podPerJob.priorityClassName=ansible-jobs",
+                                 "--set-json", 'containers.rte.podPerJob.resources={"requests":{"cpu":"250m","memory":"512Mi"},"limits":{"memory":"2Gi"}}'],
           }
+          # the job pods' settings, as JSON (RTE_JOB_PRIORITY_CLASS_NAME as it is)
+          job_env = {"RTE_JOB_NODE_SELECTOR": {"workload": "jobs"},
+                     "RTE_JOB_TOLERATIONS": [{"key": "workload", "operator": "Exists", "effect": "NoSchedule"}],
+                     "RTE_JOB_AFFINITY": {"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [
+                         {"matchExpressions": [{"key": "kubernetes.io/os", "operator": "In", "values": ["linux"]}]}]}}},
+                     "RTE_JOB_PRIORITY_CLASS_NAME": "ansible-jobs",
+                     "RTE_JOB_RESOURCES": {"requests": {"cpu": "250m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}}}
           for case, args in cases.items():
               docs = render(*args)
               kinds = sorted(f"{d['kind']}/{d['metadata']['name']}" for d in docs)
@@ -284,6 +303,14 @@ jobs:
                       for k in ("RTE_IMAGE_PULL_SECRETS", "RTE_JOB_MOUNTS"):
                           if k in env:
                               failures.append(f"{case}: {k} is set, and nothing asked for it")
+                  for k, v in job_env.items():
+                      got = env.get(k, {}).get("value")
+                      if case == "job scheduling":
+                          got = got if k == "RTE_JOB_PRIORITY_CLASS_NAME" or got is None else json.loads(got)
+                          if got != v:
+                              failures.append(f"{case}: {k} is {got!r}, expected {v!r}")
+                      elif k in env:
+                          failures.append(f"{case}: {k} is set, and nothing asked for it")
                   if env.get("POD_NAME", {}).get("valueFrom", {}).get("fieldRef", {}).get("fieldPath") != "metadata.name":
                       failures.append(f"{case}: POD_NAME is {env.get('POD_NAME')}, expected the downward API's metadata.name")
                   if not env.get("RTE_IMAGE", {}).get("value", "").startswith("ghcr.io/ansibleforms/ansibleforms-rte-full:"):
@@ -305,7 +332,7 @@ jobs:
                       failures.append(f"{case}: a ServiceAccount, Role or RoleBinding rendered with podPerJob off")
                   if not c["image"].startswith("ghcr.io/ansibleforms/ansibleforms-rte-full:"):
                       failures.append(f"{case}: the RTE's image is {c['image']}, expected containers.rte.image")
-                  if "RTE_ENGINE" in env or "POD_NAME" in env:
+                  if "RTE_ENGINE" in env or "POD_NAME" in env or any(k in env for k in job_env):
                       failures.append(f"{case}: the Node.js RTE gets the Go Runner's settings")
                   if pod.get("serviceAccountName") != "default":
                       failures.append(f"{case}: the pod runs as {pod.get('serviceAccountName')}, not default")
@@ -498,8 +525,9 @@ jobs:
       # runs the Runner's image with the jobs' image as RTE_IMAGE, the app still dials it on
       # 127.0.0.1 (inbound), and the server pod runs as a service account whose Role lets it
       # make those pods, its token mounted into the RTE container alone. podPerJob off has to
-      # give back the RTE in Node.js exactly as before, with no RBAC; mounts become
-      # RTE_JOB_MOUNTS; an RTE switched off takes its RBAC with it.
+      # give back the Node runner exactly as before, with no RBAC and no RTE_JOB_* even when
+      # podPerJob's scheduling values are set; mounts become RTE_JOB_MOUNTS; a runner switched off
+      # takes its RBAC with it.
       - name: The RTE in the server pod is the Go Runner, unless turned off
         run: |
           set -euo pipefail
@@ -528,7 +556,10 @@ jobs:
                          "--set", "containers.rte.podPerJob.mounts[1].readWrite=true",
                          "--set", "imagePullSecrets[0].name=regcred"],
               "own service account": ["--set", "containers.server.serviceAccountName=my-sa"],
-              "node rte": ["--set", "containers.rte.podPerJob.enabled=false"],
+              "node rte": ["--set", "containers.rte.podPerJob.enabled=false",
+                           "--set", "containers.rte.podPerJob.nodeSelector.workload=jobs",
+                           "--set", "containers.rte.podPerJob.priorityClassName=ansible-jobs",
+                           "--set", "containers.rte.podPerJob.resources.limits.memory=2Gi"],
               "no rte": ["--set", "containers.rte.enabled=false"],
           }
           rbac = {"ServiceAccount/af-rte", "Role/af-rte", "RoleBinding/af-rte"}
@@ -567,6 +598,9 @@ jobs:
                           failures.append(f"{case}: {k} is {env.get(k)}, expected {v}")
                   if case != "mounts" and ("RTE_JOB_MOUNTS" in env or "RTE_IMAGE_PULL_SECRETS" in env):
                       failures.append(f"{case}: RTE_JOB_MOUNTS or RTE_IMAGE_PULL_SECRETS set, and nothing asked for it")
+                  for k in ("RTE_JOB_NODE_SELECTOR", "RTE_JOB_TOLERATIONS", "RTE_JOB_AFFINITY", "RTE_JOB_PRIORITY_CLASS_NAME", "RTE_JOB_RESOURCES"):
+                      if k in env:
+                          failures.append(f"{case}: {k} is set, and nothing asked for it")
                   if env.get("POD_NAME", {}).get("valueFrom", {}).get("fieldRef", {}).get("fieldPath") != "metadata.name":
                       failures.append(f"{case}: POD_NAME is {env.get('POD_NAME')}")
                   if c["image"] != go_image:
@@ -592,7 +626,8 @@ jobs:
                   # the RTE in Node.js, as before the Go Runner was the default
                   if c["image"] != rte_image or value("RTE_FILES") != "local":
                       failures.append(f"{case}: image {c['image']}, RTE_FILES {value('RTE_FILES')}, expected {rte_image} and local")
-                  for k in ("RTE_ENGINE", "RTE_IMAGE", "RTE_RUNNER_IMAGE", "RTE_JOB_MOUNTS", "POD_NAME", "RTE_NAME"):
+                  for k in ("RTE_ENGINE", "RTE_IMAGE", "RTE_RUNNER_IMAGE", "RTE_JOB_MOUNTS", "POD_NAME", "RTE_NAME",
+                            "RTE_JOB_NODE_SELECTOR", "RTE_JOB_TOLERATIONS", "RTE_JOB_AFFINITY", "RTE_JOB_PRIORITY_CLASS_NAME", "RTE_JOB_RESOURCES"):
                       if k in env:
                           failures.append(f"{case}: the Node.js RTE gets {k}")
                   if pod.get("serviceAccountName") != "default" or "automountServiceAccountToken" in pod or token_path in mounts:
@@ -733,7 +768,7 @@ jobs:
           set -euo pipefail
           helm template sched . --values ../../tests/values/scheduling-values.yaml > /tmp/sched.yaml
           python3 - <<'PY'
-          import sys, yaml
+          import json, sys, yaml
 
           values = yaml.safe_load(open("../../tests/values/scheduling-values.yaml"))
           docs = [d for d in yaml.safe_load_all(open("/tmp/sched.yaml")) if d]
@@ -800,11 +835,28 @@ jobs:
                   if k not in ann:
                       failures.append(f"{where}: commonAnnotation {k} missing")
 
+          # The jobs' pods are made by the Go Runner, so theirs travel as JSON env vars
+          # on the runner's container.
+          job = values["containers"]["rte"]["podPerJob"]
+          rte = next(c for c in pods["sched-server"]["spec"]["containers"] if c["name"] == "rte")
+          env = {e["name"]: e.get("value") for e in rte.get("env", [])}
+          want_job = {"RTE_JOB_NODE_SELECTOR": job["nodeSelector"],
+                      "RTE_JOB_TOLERATIONS": job["tolerations"],
+                      "RTE_JOB_AFFINITY": job["affinity"],
+                      "RTE_JOB_RESOURCES": job["resources"]}
+          for k, v in want_job.items():
+              got = json.loads(env[k]) if k in env else None
+              if got != v:
+                  failures.append(f"sched-server: {k} is {env.get(k)!r}, values asked for {v!r}")
+          if env.get("RTE_JOB_PRIORITY_CLASS_NAME") != job["priorityClassName"]:
+              failures.append(f"sched-server: RTE_JOB_PRIORITY_CLASS_NAME is "
+                              f"{env.get('RTE_JOB_PRIORITY_CLASS_NAME')!r}, values asked for {job['priorityClassName']!r}")
+
           if failures:
               print("\n".join(failures))
               sys.exit("::error::Scheduling or common metadata did not survive rendering.")
-          print(f"Checked {len(FIELDS) + 1} fields on both pods and common metadata "
-                f"on all {len(docs)} objects.")
+          print(f"Checked {len(FIELDS) + 1} fields on both pods, the jobs' {len(want_job) + 1} "
+                f"and common metadata on all {len(docs)} objects.")
           PY
 
       # MySQL had no probes at all, so the Service advertised an endpoint the

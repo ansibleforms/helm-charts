@@ -72,6 +72,34 @@ containers:
     # A different registry for this image alone, overriding the release wide one
     imagePullSecrets:
       - name: mysql-regcred
+  # The Go Runner's job pods: passed to the Runner as RTE_JOB_* env vars, not to a pod spec
+  rte:
+    podPerJob:
+      nodeSelector:
+        workload: jobs
+        tier: '2'
+      tolerations:
+        - key: workload
+          operator: Equal
+          value: jobs
+          effect: NoSchedule
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 50
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/component: server
+      priorityClassName: ansible-jobs
+      resources:
+        requests:
+          cpu: 250m
+          memory: 512Mi
+        limits:
+          cpu: '2'
+          memory: 2Gi
 
 ingress:
   enabled: true

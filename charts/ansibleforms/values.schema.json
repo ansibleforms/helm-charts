@@ -1196,6 +1196,78 @@
                       }
                     }
                   }
+                },
+                "nodeSelector": {
+                  "description": "Job pods' nodeSelector (RTE_JOB_NODE_SELECTOR). Label values are strings: quote a number or a boolean, as in '01' or 'true'.",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "tolerations": {
+                  "description": "Job pods' tolerations (RTE_JOB_TOLERATIONS).",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "affinity": {
+                  "description": "Job pods' affinity (RTE_JOB_AFFINITY); with a ReadWriteOnce mount, the runner's node is added to each required node term.",
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "priorityClassName": {
+                  "description": "Job pods' priority class (RTE_JOB_PRIORITY_CLASS_NAME).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "resources": {
+                  "description": "Requests and limits of the job's container and of its agent init container (RTE_JOB_RESOURCES).",
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "limits": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number",
+                          "null"
+                        ],
+                        "pattern": "^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([KMGTPE]i|[numkMGTPE]|[eE][+-]?[0-9]+)?$"
+                      }
+                    },
+                    "requests": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number",
+                          "null"
+                        ],
+                        "pattern": "^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([KMGTPE]i|[numkMGTPE]|[eE][+-]?[0-9]+)?$"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
                 }
               }
             },
