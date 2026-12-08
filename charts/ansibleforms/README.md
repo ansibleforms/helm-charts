@@ -850,8 +850,9 @@ for its spool, its builds' files and its buildkitd's cache, `<release>-builder-p
 `<release>-keys` Secret with its `RTE_TOKEN` and the join token. The token is generated once and kept
 across upgrades as a Runner's is, or read from `builder.existingTokenSecret`; under `helm template`,
 Argo CD or Flux set `builder.token` or that Secret, as the chart asks. `builder.env` takes its
-environment (`HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `LOG_LEVEL`), and `builder.image`,
-`builder.resources` and the pod's scheduling are its own values too. `runner.enabled` and
+environment (`HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `LOG_LEVEL`, and `BUILDER_MAX_JOBS`,
+how many builds it runs at once, 1 by default: raise `builder.resources` with it), and
+`builder.image`, `builder.resources` and the pod's scheduling are its own values too. `runner.enabled` and
 `builder.enabled` are refused together: install a Runner and a builder as two releases.
 
 **Pod Security.** The builder builds with a rootless buildkitd of its own, which makes the user
