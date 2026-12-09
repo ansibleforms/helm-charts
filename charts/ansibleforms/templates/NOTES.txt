@@ -251,4 +251,14 @@ Database
   first start, as long as the database is empty and the user may create tables
   (and the AnsibleForms database, if it does not exist yet).
 {{- end }}
+{{- $forms := (.Values.forms | default dict) }}
+{{- if or (dig "configMap" "enabled" false $forms) (dig "extraFormsConfigMap" "enabled" false $forms) }}
+
+Deprecated: forms.configMap and forms.extraFormsConfigMap
+
+  From AnsibleForms 7.11.0 the designer's content is kept in the database: config.yaml and
+  the forms folder are imported once, at its first start, and never read again, so a later
+  change of these ConfigMaps does nothing. Keep the forms, roles, categories and constants
+  in a git repository the app pulls instead. Both values go with AnsibleForms 8.
+{{- end }}
 {{- end }}
