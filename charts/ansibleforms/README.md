@@ -247,6 +247,12 @@ If you do **not** need static PVs, simply leave `static.enabled: false` and use 
 
 ### 4. Using ConfigMaps for `config.yaml`, the form files, and `custom.js` (optional)
 
+> **Deprecated from AnsibleForms 7.11.0:** `forms.configMap`. From 7.11.0 the roles, categories and
+> constants are in files of their own, and `config.yaml` is no longer read in AnsibleForms 8. A
+> `config.yaml` mounted from a ConfigMap is read only, so its keys cannot move out of it: they are read
+> from it until 8.0, said in the log. Keep them in a git repository used for roles, categories and
+> constants instead. `forms.extraFormsConfigMap` and `forms.customJs` are not concerned.
+
 AnsibleForms 7 reads its base configuration (categories, roles and constants) from `config.yaml`, and the forms themselves only from the forms folder, `/app/dist/persistent/forms`, one or more forms per file. A `forms:` section inside `config.yaml` is an error in 7. It also supports a `custom.js` file with custom functions, loaded from `/app/dist/src/functions/custom.js`.
 
 This chart provides optional values to mount those files from ConfigMaps:
