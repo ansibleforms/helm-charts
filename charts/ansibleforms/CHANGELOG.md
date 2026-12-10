@@ -1,15 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Deprecated
-
-- **`forms.configMap` and `forms.extraFormsConfigMap`:** from AnsibleForms 7.11.0 the designer's
-  content is kept in the database, and `config.yaml` and the forms folder are imported once, at
-  its first start, so a later change of these ConfigMaps does nothing. Keep the forms, roles,
-  categories and constants in a forms repository instead. Both go with AnsibleForms 8; the install
-  notes say so while either is enabled. See [the ConfigMaps](README.md#4-using-configmaps-for-configyaml-the-form-files-and-customjs-optional).
-
 ## 7.10.0
 
 AnsibleForms 7.10.0.

@@ -905,19 +905,13 @@ containers:
 # ==============================================================================
 # FORMS CONFIGURATION
 # ==============================================================================
-# AnsibleForms 7 up to 7.10 reads categories, roles and constants from config.yaml,
-# and the forms themselves only from the forms folder, one or more forms per file.
-# Each key of the extraFormsConfigMap becomes a file in that folder.
-#
-# From 7.11.0 the designer's content is kept in the database: config.yaml and the
-# forms folder are imported once, at the first start of 7.11.0, and never read
-# again, so a later change of these ConfigMaps does nothing. configMap and
-# extraFormsConfigMap are deprecated and go with AnsibleForms 8: keep the forms,
-# roles, categories and constants in a git repository the app pulls instead.
-# customJs is not concerned.
+# AnsibleForms 7 reads categories, roles and constants from config.yaml, and the
+# forms themselves only from the forms folder, one or more forms per file. A
+# forms: section in config.yaml is an error in 7. Each key of the
+# extraFormsConfigMap becomes a file in that folder.
 forms:
   configMap:
-    # -- Mount config.yaml (categories, roles, constants) from a ConfigMap. Deprecated from AnsibleForms 7.11.0: imported once, at its first start; use a forms repository.
+    # -- Mount config.yaml (categories, roles, constants) from a ConfigMap.
     enabled: false
     # -- Key in the ConfigMap that holds config.yaml.
     key: config.yaml
@@ -935,7 +929,7 @@ forms:
     # -- Name of the ConfigMap holding custom.js.
     name: ''
   extraFormsConfigMap:
-    # -- Mount the form files (one or more forms per key) from a ConfigMap. Deprecated from AnsibleForms 7.11.0: imported once, at its first start; use a forms repository.
+    # -- Mount the form files (one or more forms per key) from a ConfigMap.
     enabled: false
     # -- The forms folder they are mounted as.
     mountPath: /app/dist/persistent/forms

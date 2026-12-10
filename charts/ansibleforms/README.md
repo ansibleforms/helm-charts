@@ -14,7 +14,7 @@ This Helm chart deploys the AnsibleForms application and its MySQL database on K
 - Supports both **dynamic provisioning** (StorageClass-based) and **pre-created static PVs**
 - Ingress is optional and highly customizable (hostname, TLS, annotations, etc.)
 - Service type (ClusterIP, LoadBalancer, NodePort) is configurable, with support for static LoadBalancer IPs
-- (Optional) Support for managing `custom.js` via a ConfigMap (and, up to AnsibleForms 7.10, `config.yaml` and the form files)
+- (Optional) Support for managing `config.yaml`, the form files and `custom.js` via ConfigMaps
 
 Every value, its type, default and a one-line description: [VALUES.md](VALUES.md).
 
@@ -247,13 +247,7 @@ If you do **not** need static PVs, simply leave `static.enabled: false` and use 
 
 ### 4. Using ConfigMaps for `config.yaml`, the form files, and `custom.js` (optional)
 
-> **Deprecated from AnsibleForms 7.11.0:** `forms.configMap` and `forms.extraFormsConfigMap`. From 7.11.0
-> the designer's content is kept in the database: `config.yaml` and the forms folder are imported once, at
-> the first start of 7.11.0, and never read again, so a later change of these ConfigMaps does nothing. Keep
-> the forms, roles, categories and constants in a git repository the app pulls instead. Both values go with
-> AnsibleForms 8; `forms.customJs` is not concerned.
-
-AnsibleForms 7 up to 7.10 reads its base configuration (categories, roles and constants) from `config.yaml`, and the forms themselves only from the forms folder, `/app/dist/persistent/forms`, one or more forms per file. A `forms:` section inside `config.yaml` is an error in 7. It also supports a `custom.js` file with custom functions, loaded from `/app/dist/src/functions/custom.js`.
+AnsibleForms 7 reads its base configuration (categories, roles and constants) from `config.yaml`, and the forms themselves only from the forms folder, `/app/dist/persistent/forms`, one or more forms per file. A `forms:` section inside `config.yaml` is an error in 7. It also supports a `custom.js` file with custom functions, loaded from `/app/dist/src/functions/custom.js`.
 
 This chart provides optional values to mount those files from ConfigMaps:
 
