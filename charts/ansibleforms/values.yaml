@@ -840,6 +840,14 @@ containers:
       #     cpu: '2'
       #     memory: 2048Mi
 
+      # A node just added (by a cluster autoscaler or Karpenter) is Ready before its kubelet's
+      # serving certificate is approved, and until then an attach to a job's pod there gets a 5xx.
+      # Read from Runner 7.11.0 on (an older Runner image ignores them).
+      # -- (int) How long, in seconds, the Runner retries an attach to a job's pod the API answers with a 5xx (RTE_JOB_ATTACH_RETRY_SECONDS), 0 to 3600 (0: no retry). Empty: the Runner's 120.
+      attachRetrySeconds:
+      # -- (int) Longest wait, in seconds, between two tries of the attach to a job's pod (RTE_JOB_ATTACH_BACKOFF_SECONDS), 1 to 60. Empty: the Runner's 2.
+      attachBackoffSeconds:
+
     # The chart registers the RTE with the app through a config seed: an RTE credential with
     # the token and http://127.0.0.1:<port>, and a runner named after runnerName, type rte,
     # mode inbound, signing in with it, ticked as the default. The seed re-applies them on

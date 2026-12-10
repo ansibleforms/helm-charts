@@ -1,0 +1,19 @@
+---
+# 3601 is out of 0 to 3600. The Runner refuses such an RTE_JOB_ATTACH_RETRY_SECONDS at its start,
+# so the chart refuses it first.
+applications:
+  mysql:
+    password: ci-not-a-real-password
+    user: root
+  server:
+    env:
+      ADMIN_PASSWORD: ci-not-a-real-password
+      ENCRYPTION_SECRET: ci-not-a-real-secret
+      ACCESS_TOKEN_SECRET: ci-not-a-real-session-key
+  rte:
+    token: ci-not-a-real-rte-token
+
+containers:
+  rte:
+    podPerJob:
+      attachRetrySeconds: 3601

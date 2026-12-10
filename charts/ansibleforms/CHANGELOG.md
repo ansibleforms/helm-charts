@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Jobs on a node just added:** `containers.rte.podPerJob.attachRetrySeconds` and
+  `attachBackoffSeconds` set how long the Go Runner retries attaching to a job's pod when the API
+  answers with a 5xx, as it does on a node whose kubelet's serving certificate is not approved yet,
+  and the longest wait between two tries (`RTE_JOB_ATTACH_RETRY_SECONDS`,
+  `RTE_JOB_ATTACH_BACKOFF_SECONDS`, Runner 7.11.0; an older Runner image ignores them). Left empty,
+  the Runner's defaults apply: 120 and 2 seconds; `attachRetrySeconds: 0` tries once, with no
+  retry. See [A pod per job](README.md#a-pod-per-job).
+
 ## 7.10.0
 
 AnsibleForms 7.10.0.
