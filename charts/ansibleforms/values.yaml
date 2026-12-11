@@ -919,7 +919,7 @@ containers:
 # extraFormsConfigMap becomes a file in that folder.
 forms:
   configMap:
-    # -- Mount config.yaml (categories, roles, constants) from a ConfigMap.
+    # -- Mount config.yaml (categories, roles, constants) from a ConfigMap. Deprecated from AnsibleForms 7.11.0, removed in 8.0: keep them in a repository used for them.
     enabled: false
     # -- Key in the ConfigMap that holds config.yaml.
     key: config.yaml

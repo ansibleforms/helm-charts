@@ -122,7 +122,7 @@ values.yaml itself and in the [README](README.md).
 | containers.server.tolerations | list | `[]` | Server pod tolerations. |
 | containers.server.topologySpreadConstraints | list | `[]` | Server pod topology spread constraints. |
 | containers.server.tty | bool | `false` | Allocate a TTY for the server container. |
-| forms.configMap.enabled | bool | `false` | Mount config.yaml (categories, roles, constants) from a ConfigMap. |
+| forms.configMap.enabled | bool | `false` | Mount config.yaml (categories, roles, constants) from a ConfigMap. Deprecated from AnsibleForms 7.11.0, removed in 8.0: keep them in a repository used for them. |
 | forms.configMap.key | string | `"config.yaml"` | Key in the ConfigMap that holds config.yaml. |
 | forms.configMap.mountPath | string | `"/app/dist/persistent/config.yaml"` | Where config.yaml is mounted. |
 | forms.configMap.name | string | `""` | Name of the ConfigMap holding config.yaml. |

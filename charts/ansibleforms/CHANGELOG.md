@@ -12,6 +12,13 @@
   the Runner's defaults apply: 120 and 2 seconds; `attachRetrySeconds: 0` tries once, with no
   retry. See [A pod per job](README.md#a-pod-per-job).
 
+### Deprecated
+
+- **`forms.configMap`:** from AnsibleForms 7.11.0 the roles, categories and constants are in files of
+  their own, and `config.yaml` is no longer read in AnsibleForms 8. A `config.yaml` mounted from a
+  ConfigMap is read only, so its keys stay in it until then. Keep them in a repository used for them
+  instead; the install notes say so while it is enabled. See [the ConfigMaps](README.md#4-using-configmaps-for-configyaml-the-form-files-and-customjs-optional).
+
 ## 7.10.0
 
 AnsibleForms 7.10.0.
