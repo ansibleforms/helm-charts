@@ -625,10 +625,11 @@ runners:
   The Go Runner's environment, the same in the server pod and in runner mode: the engine, the
   jobs' image, its own image (its binary copied into each job's pod), the jobs' pull secrets,
   the paths of its container mounted into every job's pod (RTE_JOB_MOUNTS), its own pod's
-  name, which it reads those volumes from, and where the jobs' pods run and what they ask for
-  (RTE_JOB_NODE_SELECTOR, _TOLERATIONS, _AFFINITY, _PRIORITY_CLASS_NAME, _RESOURCES). Each mount
-  is checked here, so a path the Runner would refuse at its first job is refused at render time
-  instead.
+  name, which it reads those volumes from, where the jobs' pods run and what they ask for
+  (RTE_JOB_NODE_SELECTOR, _TOLERATIONS, _AFFINITY, _PRIORITY_CLASS_NAME, _RESOURCES), and how
+  long an attach to a job's pod is retried (RTE_JOB_ATTACH_RETRY_SECONDS,
+  _ATTACH_BACKOFF_SECONDS). Each mount is checked here, so a path the Runner would refuse at its
+  first job is refused at render time instead.
 */}}
 {{- define "ansibleforms.rte.goEnv" -}}
 {{- $containers := (.Values.containers | default dict) -}}
@@ -681,6 +682,15 @@ runners:
 {{- with $podPerJob.resources }}
 - name: RTE_JOB_RESOURCES
   value: {{ toJson . | quote }}
+{{- end }}
+{{- /* not with: 0 (no retry) is a value, and only null leaves the Runner's default */}}
+{{- if not (kindIs "invalid" $podPerJob.attachRetrySeconds) }}
+- name: RTE_JOB_ATTACH_RETRY_SECONDS
+  value: {{ $podPerJob.attachRetrySeconds | int | quote }}
+{{- end }}
+{{- with $podPerJob.attachBackoffSeconds }}
+- name: RTE_JOB_ATTACH_BACKOFF_SECONDS
+  value: {{ . | int | quote }}
 {{- end }}
 - name: POD_NAME
   valueFrom:

@@ -85,6 +85,8 @@ values.yaml itself and in the [README](README.md).
 | containers.rte.imagePullPolicy | string | `"IfNotPresent"` | RTE image pull policy. |
 | containers.rte.liveness | object | `{"failureThreshold":3,"periodSeconds":30,"timeoutSeconds":5}` | RTE liveness probe (HTTP /live). |
 | containers.rte.podPerJob.affinity | object | `{}` | Job pods' affinity (RTE_JOB_AFFINITY). |
+| containers.rte.podPerJob.attachBackoffSeconds | int | `nil` | Longest wait, in seconds, between two tries of the attach to a job's pod (RTE_JOB_ATTACH_BACKOFF_SECONDS), 1 to 60. Empty: the Runner's 2. |
+| containers.rte.podPerJob.attachRetrySeconds | int | `nil` | How long, in seconds, the Runner retries an attach to a job's pod the API answers with a 5xx (RTE_JOB_ATTACH_RETRY_SECONDS), 0 to 3600 (0: no retry). Empty: the Runner's 120. |
 | containers.rte.podPerJob.enabled | bool | `true` | true runs the Go Runner, each job in a pod of its own; false the RTE in Node.js, every job in its container. |
 | containers.rte.podPerJob.image | string | `"ghcr.io/ansibleforms/ansibleforms-rte-runner:7.10.0"` | The Go Runner's image, copied into each job's pod too. Keep it on the app's release. |
 | containers.rte.podPerJob.mounts | list | `[]` | Paths of the RTE container mounted into every job's pod (RTE_JOB_MOUNTS). Empty: none. |

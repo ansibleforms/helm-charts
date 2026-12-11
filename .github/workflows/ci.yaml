@@ -200,7 +200,8 @@ jobs:
                            "--set", "containers.rte.podPerJob.enabled=false",
                            "--set", "containers.rte.podPerJob.nodeSelector.workload=jobs",
                            "--set", "containers.rte.podPerJob.priorityClassName=ansible-jobs",
-                           "--set", "containers.rte.podPerJob.resources.limits.memory=2Gi"],
+                           "--set", "containers.rte.podPerJob.resources.limits.memory=2Gi",
+                           "--set", "containers.rte.podPerJob.attachRetrySeconds=300"],
               "job scheduling": ["--set", "runner.enabled=true",
                                  "--set", "runner.appUrl=https://forms.example.com",
                                  "--set", "applications.rte.token=ci-not-a-real-rte-token",
@@ -208,15 +209,33 @@ jobs:
                                  "--set-json", 'containers.rte.podPerJob.tolerations=[{"key":"workload","operator":"Exists","effect":"NoSchedule"}]',
                                  "--set-json", 'containers.rte.podPerJob.affinity={"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{"nodeSelectorTerms":[{"matchExpressions":[{"key":"kubernetes.io/os","operator":"In","values":["linux"]}]}]}}}',
                                  "--set", "containers.rte.podPerJob.priorityClassName=ansible-jobs",
-                                 "--set-json", 'containers.rte.podPerJob.resources={"requests":{"cpu":"250m","memory":"512Mi"},"limits":{"memory":"2Gi"}}'],
+                                 "--set-json", 'containers.rte.podPerJob.resources={"requests":{"cpu":"250m","memory":"512Mi"},"limits":{"memory":"2Gi"}}',
+                                 "--set", "containers.rte.podPerJob.attachRetrySeconds=300",
+                                 "--set", "containers.rte.podPerJob.attachBackoffSeconds=5"],
+              "attach no retry": ["--set", "runner.enabled=true",
+                                  "--set", "runner.appUrl=https://forms.example.com",
+                                  "--set", "applications.rte.token=ci-not-a-real-rte-token",
+                                  "--set", "containers.rte.podPerJob.attachRetrySeconds=0"],
+              "attach bounds": ["--set", "runner.enabled=true",
+                                "--set", "runner.appUrl=https://forms.example.com",
+                                "--set", "applications.rte.token=ci-not-a-real-rte-token",
+                                "--set", "containers.rte.podPerJob.attachRetrySeconds=3600",
+                                "--set", "containers.rte.podPerJob.attachBackoffSeconds=60"],
           }
-          # the job pods' settings, as JSON (RTE_JOB_PRIORITY_CLASS_NAME as it is)
+          # the job pods' settings: JSON, except those in plain, compared as they are
+          plain = ("RTE_JOB_PRIORITY_CLASS_NAME", "RTE_JOB_ATTACH_RETRY_SECONDS", "RTE_JOB_ATTACH_BACKOFF_SECONDS")
           job_env = {"RTE_JOB_NODE_SELECTOR": {"workload": "jobs"},
                      "RTE_JOB_TOLERATIONS": [{"key": "workload", "operator": "Exists", "effect": "NoSchedule"}],
                      "RTE_JOB_AFFINITY": {"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [
                          {"matchExpressions": [{"key": "kubernetes.io/os", "operator": "In", "values": ["linux"]}]}]}}},
                      "RTE_JOB_PRIORITY_CLASS_NAME": "ansible-jobs",
-                     "RTE_JOB_RESOURCES": {"requests": {"cpu": "250m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}}}
+                     "RTE_JOB_RESOURCES": {"requests": {"cpu": "250m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}},
+                     "RTE_JOB_ATTACH_RETRY_SECONDS": "300",
+                     "RTE_JOB_ATTACH_BACKOFF_SECONDS": "5"}
+          # 0 (no retry) must render, unlike empty; the bounds too, so an exclusive bound fails here
+          job_env_of = {"job scheduling": job_env,
+                        "attach no retry": {"RTE_JOB_ATTACH_RETRY_SECONDS": "0"},
+                        "attach bounds": {"RTE_JOB_ATTACH_RETRY_SECONDS": "3600", "RTE_JOB_ATTACH_BACKOFF_SECONDS": "60"}}
           for case, args in cases.items():
               docs = render(*args)
               kinds = sorted(f"{d['kind']}/{d['metadata']['name']}" for d in docs)
@@ -303,12 +322,13 @@ jobs:
                       for k in ("RTE_IMAGE_PULL_SECRETS", "RTE_JOB_MOUNTS"):
                           if k in env:
                               failures.append(f"{case}: {k} is set, and nothing asked for it")
-                  for k, v in job_env.items():
+                  want_job = job_env_of.get(case, {})
+                  for k in job_env:
                       got = env.get(k, {}).get("value")
-                      if case == "job scheduling":
-                          got = got if k == "RTE_JOB_PRIORITY_CLASS_NAME" or got is None else json.loads(got)
-                          if got != v:
-                              failures.append(f"{case}: {k} is {got!r}, expected {v!r}")
+                      if k in want_job:
+                          got = got if k in plain or got is None else json.loads(got)
+                          if got != want_job[k]:
+                              failures.append(f"{case}: {k} is {got!r}, expected {want_job[k]!r}")
                       elif k in env:
                           failures.append(f"{case}: {k} is set, and nothing asked for it")
                   if env.get("POD_NAME", {}).get("valueFrom", {}).get("fieldRef", {}).get("fieldPath") != "metadata.name":
@@ -559,7 +579,8 @@ jobs:
               "node rte": ["--set", "containers.rte.podPerJob.enabled=false",
                            "--set", "containers.rte.podPerJob.nodeSelector.workload=jobs",
                            "--set", "containers.rte.podPerJob.priorityClassName=ansible-jobs",
-                           "--set", "containers.rte.podPerJob.resources.limits.memory=2Gi"],
+                           "--set", "containers.rte.podPerJob.resources.limits.memory=2Gi",
+                           "--set", "containers.rte.podPerJob.attachRetrySeconds=300"],
               "no rte": ["--set", "containers.rte.enabled=false"],
           }
           rbac = {"ServiceAccount/af-rte", "Role/af-rte", "RoleBinding/af-rte"}
@@ -598,7 +619,8 @@ jobs:
                           failures.append(f"{case}: {k} is {env.get(k)}, expected {v}")
                   if case != "mounts" and ("RTE_JOB_MOUNTS" in env or "RTE_IMAGE_PULL_SECRETS" in env):
                       failures.append(f"{case}: RTE_JOB_MOUNTS or RTE_IMAGE_PULL_SECRETS set, and nothing asked for it")
-                  for k in ("RTE_JOB_NODE_SELECTOR", "RTE_JOB_TOLERATIONS", "RTE_JOB_AFFINITY", "RTE_JOB_PRIORITY_CLASS_NAME", "RTE_JOB_RESOURCES"):
+                  for k in ("RTE_JOB_NODE_SELECTOR", "RTE_JOB_TOLERATIONS", "RTE_JOB_AFFINITY", "RTE_JOB_PRIORITY_CLASS_NAME", "RTE_JOB_RESOURCES",
+                            "RTE_JOB_ATTACH_RETRY_SECONDS", "RTE_JOB_ATTACH_BACKOFF_SECONDS"):
                       if k in env:
                           failures.append(f"{case}: {k} is set, and nothing asked for it")
                   if env.get("POD_NAME", {}).get("valueFrom", {}).get("fieldRef", {}).get("fieldPath") != "metadata.name":
@@ -627,7 +649,8 @@ jobs:
                   if c["image"] != rte_image or value("RTE_FILES") != "local":
                       failures.append(f"{case}: image {c['image']}, RTE_FILES {value('RTE_FILES')}, expected {rte_image} and local")
                   for k in ("RTE_ENGINE", "RTE_IMAGE", "RTE_RUNNER_IMAGE", "RTE_JOB_MOUNTS", "POD_NAME", "RTE_NAME",
-                            "RTE_JOB_NODE_SELECTOR", "RTE_JOB_TOLERATIONS", "RTE_JOB_AFFINITY", "RTE_JOB_PRIORITY_CLASS_NAME", "RTE_JOB_RESOURCES"):
+                            "RTE_JOB_NODE_SELECTOR", "RTE_JOB_TOLERATIONS", "RTE_JOB_AFFINITY", "RTE_JOB_PRIORITY_CLASS_NAME", "RTE_JOB_RESOURCES",
+                            "RTE_JOB_ATTACH_RETRY_SECONDS", "RTE_JOB_ATTACH_BACKOFF_SECONDS"):
                       if k in env:
                           failures.append(f"{case}: the Node.js RTE gets {k}")
                   if pod.get("serviceAccountName") != "default" or "automountServiceAccountToken" in pod or token_path in mounts:
@@ -848,14 +871,17 @@ jobs:
               got = json.loads(env[k]) if k in env else None
               if got != v:
                   failures.append(f"sched-server: {k} is {env.get(k)!r}, values asked for {v!r}")
-          if env.get("RTE_JOB_PRIORITY_CLASS_NAME") != job["priorityClassName"]:
-              failures.append(f"sched-server: RTE_JOB_PRIORITY_CLASS_NAME is "
-                              f"{env.get('RTE_JOB_PRIORITY_CLASS_NAME')!r}, values asked for {job['priorityClassName']!r}")
+          want_plain = {"RTE_JOB_PRIORITY_CLASS_NAME": job["priorityClassName"],
+                        "RTE_JOB_ATTACH_RETRY_SECONDS": str(job["attachRetrySeconds"]),
+                        "RTE_JOB_ATTACH_BACKOFF_SECONDS": str(job["attachBackoffSeconds"])}
+          for k, v in want_plain.items():
+              if env.get(k) != v:
+                  failures.append(f"sched-server: {k} is {env.get(k)!r}, values asked for {v!r}")
 
           if failures:
               print("\n".join(failures))
               sys.exit("::error::Scheduling or common metadata did not survive rendering.")
-          print(f"Checked {len(FIELDS) + 1} fields on both pods, the jobs' {len(want_job) + 1} "
+          print(f"Checked {len(FIELDS) + 1} fields on both pods, the jobs' {len(want_job) + len(want_plain)} "
                 f"and common metadata on all {len(docs)} objects.")
           PY
 

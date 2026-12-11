@@ -1268,6 +1268,24 @@
                     }
                   },
                   "additionalProperties": false
+                },
+                "attachRetrySeconds": {
+                  "description": "How long, in seconds, the Runner retries an attach to a job's pod the API answers with a 5xx (RTE_JOB_ATTACH_RETRY_SECONDS), 0 to 3600 (0: no retry). Empty: the Runner's 120.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 3600
+                },
+                "attachBackoffSeconds": {
+                  "description": "Longest wait, in seconds, between two tries of the attach to a job's pod (RTE_JOB_ATTACH_BACKOFF_SECONDS), 1 to 60. Empty: the Runner's 2.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 60
                 }
               }
             },

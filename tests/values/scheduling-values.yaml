@@ -100,6 +100,8 @@ containers:
         limits:
           cpu: '2'
           memory: 2Gi
+      attachRetrySeconds: 300
+      attachBackoffSeconds: 5
 
 ingress:
   enabled: true

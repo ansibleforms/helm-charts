@@ -743,6 +743,23 @@ containers:
           memory: 2048Mi
 ```
 
+**Jobs on a node just added.** A node a cluster autoscaler or Karpenter just added is Ready
+before its kubelet's serving certificate is approved, and until then the API answers an attach to
+a job's pod there with a 5xx. The Runner retries it, waiting 1 s at first and doubling the wait up
+to `containers.rte.podPerJob.attachBackoffSeconds` (2 by default), for
+`containers.rte.podPerJob.attachRetrySeconds` at most (120 by default; 0: no retry), while the
+job's container runs. They are passed as `RTE_JOB_ATTACH_RETRY_SECONDS` and
+`RTE_JOB_ATTACH_BACKOFF_SECONDS`, read from Runner 7.11.0 on; left empty, the Runner's defaults
+apply. Raise `attachRetrySeconds` where certificates take longer than that to be approved:
+
+```yaml
+containers:
+  rte:
+    podPerJob:
+      attachRetrySeconds: 300
+      attachBackoffSeconds: 5
+```
+
 **The Node runner.** `containers.rte.podPerJob.enabled: false` runs the Node runner
 (`containers.rte.image` itself) exactly as before: every job runs in the runner's container, which
 shares the app's volume and so sees the same playbooks, repositories, uploads and SSH key, and
