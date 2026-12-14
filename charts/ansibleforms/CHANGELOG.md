@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 7.11.0
+
+AnsibleForms 7.11.0.
+
+### Changed
+
+- **The default image is AnsibleForms 7.11.0**,
+  `ghcr.io/ansibleforms/ansibleforms:7.11.0` (the RTE alike), and `appVersion` follows. See the
+  [7.11.0 release notes](https://github.com/ansibleforms/ansibleforms/releases/tag/7.11.0).
 
 ### Added
 
