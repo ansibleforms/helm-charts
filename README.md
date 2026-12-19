@@ -1,6 +1,6 @@
 # AnsibleForms Helm charts
 
-[![CI](https://img.shields.io/github/actions/workflow/status/ansibleforms/helm-charts/ci.yaml?branch=main&label=CI)](https://github.com/ansibleforms/helm-charts/actions/workflows/ci.yaml)
+[![CI](https://img.shields.io/github/actions/workflow/status/ansibleforms/helm-charts/ci.yml?branch=main&label=CI)](https://github.com/ansibleforms/helm-charts/actions/workflows/ci.yml)
 [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/ansibleforms)](https://artifacthub.io/packages/search?repo=ansibleforms)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-ansibleforms.com-informational)](https://ansibleforms.com)

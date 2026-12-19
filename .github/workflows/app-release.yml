@@ -41,8 +41,8 @@ env:
   HELM_DOCS_VERSION: "1.14.2"
 
 jobs:
-  bump:
-    name: Open the image bump
+  follow:
+    name: Open the version bump
     runs-on: ubuntu-latest
     steps:
       - name: Work out the version and the chart line
@@ -195,7 +195,7 @@ jobs:
               body = body.replace("### Changed\n\n", "### Changed\n\n" + image_line, 1)
           else:
               body = "### Changed\n\n" + image_line + ("\n" + body if body else "")
-          entry = f"## {new}\n\nAnsibleForms {version}.\n\n{body}\n"
+          entry = f"## Unreleased\n\n## {new}\n\nAnsibleForms {version}.\n\n{body}\n"
           if unreleased:
               log = log[:unreleased.start()] + entry + log[unreleased.end():]
           else:

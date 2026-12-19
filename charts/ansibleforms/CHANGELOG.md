@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 7.12.0
 
 AnsibleForms 7.12.0.
