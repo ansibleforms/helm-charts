@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+## 7.13.0
+
+AnsibleForms 7.13.0.
+
 ### Changed
 
+- **The default image is AnsibleForms 7.13.0**,
+  `ghcr.io/ansibleforms/ansibleforms:7.13.0` (the RTE alike), and `appVersion` follows. See the
+  [7.13.0 release notes](https://github.com/ansibleforms/ansibleforms/releases/tag/7.13.0).
 - **The test pod's image is `curlimages/curl:8.24.0`** (`tests.image`).
 
 ## 7.12.0
