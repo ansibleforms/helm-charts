@@ -572,6 +572,24 @@ With a `NodePort` or `LoadBalancer` Service, clients can reach the app without p
 controller and could send any `X-Forwarded-For` they like, so the chart sets nothing there.
 Name the controller's addresses in `TRUST_PROXY` yourself, and avoid `true`, which trusts any client.
 
+### 10. Uploads behind the ingress
+
+The app takes files up to 10 GB (`UPLOAD_MAX_GB`), but an ingress controller may have a lower limit of
+its own and answer `413 Request Entity Too Large`. For ingress-nginx, which stops at 1 MB, the chart sets
+`nginx.ingress.kubernetes.io/proxy-body-size: 10g`. When you raise `UPLOAD_MAX_GB`, raise it too:
+
+```yaml
+applications:
+  server:
+    env:
+      UPLOAD_MAX_GB: 20
+ingress:
+  extraAnnotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 20g
+```
+
+With `ingress.annotations: null` or another controller, look up its own setting for the size of a request.
+
 ## Sessions across restarts
 
 AnsibleForms signs its sessions with `ACCESS_TOKEN_SECRET`. The chart generates one on the

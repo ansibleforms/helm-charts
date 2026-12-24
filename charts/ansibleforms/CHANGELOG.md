@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Uploads above 1 MB behind ingress-nginx:** the Ingress has the annotation
+  `nginx.ingress.kubernetes.io/proxy-body-size: 10g` by default, the app's own limit for a file. Without
+  it ingress-nginx refused every request over 1 MB. A `proxy-body-size` in `ingress.extraAnnotations`
+  wins. See [Uploads behind the ingress](README.md#10-uploads-behind-the-ingress).
+
 ## 7.13.0
 
 AnsibleForms 7.13.0.
