@@ -99,18 +99,37 @@ spec:
               containerPort: 3306
               protocol: TCP
           env:
+            {{- $rootFrom := include "ansibleforms.mysql.rootFrom" . }}
             - name: MYSQL_ROOT_PASSWORD
               valueFrom:
                 secretKeyRef:
+                  {{- if eq $rootFrom "secret" }}
+                  name: {{ $mysql.existingRootSecret }}
+                  key: {{ $mysql.existingRootSecretKey | default "MYSQL_ROOT_PASSWORD" }}
+                  {{- else if eq $rootFrom "keys" }}
+                  name: {{ include "ansibleforms.keysSecretName" . }}
+                  key: MYSQL_ROOT_PASSWORD
+                  {{- else }}
                   name: {{ $secretName }}
                   key: DB_PASSWORD
+                  {{- end }}
             {{- $dbUser := include "ansibleforms.dbUser" . }}
             {{- if and $dbUser (ne $dbUser "root") }}
             {{- /*
               A user of its own, with rights on the AnsibleForms schema only : the
-              image creates it with the schema on the first boot. Root stays on
-              localhost, for the server's own administration.
+              image creates it with the schema on the first boot. Root signs in from
+              localhost only, for the server's own administration : without
+              MYSQL_ROOT_HOST the image also makes a root for any host. It reads all of
+              this on an empty data directory only, so an existing one keeps its users.
             */}}
+            {{- $rootHostSet := false }}
+            {{- range $e := $mysql.extraEnv }}
+            {{- if eq (toString $e.name) "MYSQL_ROOT_HOST" }}{{ $rootHostSet = true }}{{ end }}
+            {{- end }}
+            {{- if not $rootHostSet }}
+            - name: MYSQL_ROOT_HOST
+              value: localhost
+            {{- end }}
             - name: MYSQL_DATABASE
               value: AnsibleForms
             - name: MYSQL_USER

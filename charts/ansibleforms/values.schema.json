@@ -338,6 +338,12 @@
                 "null"
               ]
             },
+            "rootPassword": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "host": {
               "type": [
                 "string",
@@ -439,6 +445,18 @@
             "null"
           ],
           "properties": {
+            "existingRootSecret": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "existingRootSecretKey": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "nodeSelector": {
               "type": [
                 "object",

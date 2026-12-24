@@ -451,7 +451,7 @@ The Secret has to carry these five keys:
 | Key | |
 |---|---|
 | `DB_USER` | database user |
-| `DB_PASSWORD` | database password, also used by the bundled MySQL as its root password |
+| `DB_PASSWORD` | database password (the bundled MySQL's root has [its own](#6d-mysqls-root)) |
 | `ENCRYPTION_SECRET` | encrypts credentials stored inside AnsibleForms |
 | `ADMIN_USERNAME` | local admin account |
 | `ADMIN_PASSWORD` | local admin password |
@@ -477,6 +477,63 @@ Argo CD and Flux render with `helm template`, where there is no Secret to read b
 bundled MySQL the chart then refuses an empty user rather than guess one the data directory
 may not have, so set it: `root` to keep a 6.x release as it is, `ansibleforms` on a new
 install. With `secrets.existingSecret`, give the `DB_USER` that Secret holds.
+
+### 6d. MySQL's root
+
+On a new install the bundled MySQL's root signs in from inside its pod only, with a password of
+its own. The chart generates it once into the `<release>-keys` Secret, also with
+`secrets.existingSecret`, and keeps it across upgrades. In the pod it is in `MYSQL_ROOT_PASSWORD`:
+
+```bash
+kubectl -n <namespace> exec -it deploy/<release>-mysql -- sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"'
+```
+
+To choose it, set `applications.mysql.rootPassword`, or `containers.mysql.existingRootSecret` to a
+Secret of yours with the key `MYSQL_ROOT_PASSWORD`. MySQL takes it on its first start only: to change
+it later, change it in MySQL too.
+
+**With Argo CD or Flux** set one of the two on a new install: they render without a cluster to read, so
+the chart generates none and root gets `DB_PASSWORD`, still from inside the pod only. Moving a release
+from `helm` to one of them, give the password its `<release>-keys` Secret holds.
+
+**With `applications.mysql.user: root`** the app needs root from another pod, so root keeps signing in
+from any host with `DB_PASSWORD`.
+
+#### Closing root on an existing install
+
+Installs made by a chart up to 7.13.0 also have a root that signs in from any host with the app's
+password. MySQL reads these settings on an empty data directory only, so an upgrade changes nothing
+there and the app goes on working. To close it, take a backup, then:
+
+1. Look at which user the app connects as:
+
+   ```bash
+   kubectl -n <namespace> exec deploy/<release>-server -c server -- printenv DB_USER
+   ```
+
+2. Open MySQL as root with the command above. **Only if the app connects as root**, give it a user of
+   its own first, with the password it uses today (`DB_PASSWORD`):
+
+   ```sql
+   CREATE USER 'ansibleforms'@'%' IDENTIFIED BY '<DB_PASSWORD>';
+   GRANT ALL PRIVILEGES ON AnsibleForms.* TO 'ansibleforms'@'%';
+   ```
+
+   Set `applications.mysql.user: ansibleforms` (and `DB_USER` in your Secret, with
+   `secrets.existingSecret`), upgrade the release, and check that you can sign in to the app and that
+   step 1 now says `ansibleforms`.
+
+3. Open MySQL as root again. Check that the list has a root for `localhost`, then give that one its own
+   password and remove the other:
+
+   ```sql
+   SELECT user, host FROM mysql.user WHERE user = 'root';
+   ALTER USER 'root'@'localhost' IDENTIFIED BY '<new root password>';
+   DROP USER 'root'@'%';
+   ```
+
+4. Set `applications.mysql.rootPassword` to the new password (or `containers.mysql.existingRootSecret`)
+   and upgrade the release, so `MYSQL_ROOT_PASSWORD` in the pod is right again.
 
 ### 7. Using a database the chart does not manage
 
@@ -951,15 +1008,12 @@ Changing it does not restart the pod by itself. A ConfigMap update is picked up
 on the next restart, so roll the Deployment yourself or put a checksum in
 `containers.mysql.podAnnotations` and let Helm do it.
 
-One consequence worth knowing about if you ever open a shell in the MySQL pod:
-because the image's own `my.cnf` is replaced, the socket path the `mysql` client
-looks for and the one the server opens do not necessarily agree, and which way
-it falls depends on the image underneath. Connect over TCP and it is the same
-every time, which is how AnsibleForms connects and how the probes check:
+To see what MySQL runs with, sign in as root inside its pod. Leave `-h` out: root signs in
+through the pod's socket, and `-h 127.0.0.1` is refused (see [MySQL's root](#6d-mysqls-root)):
 
 ```bash
 kubectl exec deploy/<mysql deployment> -- \
-  mysql -h 127.0.0.1 --protocol=TCP -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SHOW DATABASES;"
+  sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SHOW VARIABLES LIKE \"innodb_buffer_pool_size\";"'
 ```
 
 ### Health checks
@@ -1298,6 +1352,7 @@ that combination rather than let you find out the hard way.
 
 - Prefer `secrets.existingSecret` over putting passwords in a values file
 - Use `--set` or `--set-file` to hide secrets
+- On an install made by a chart up to 7.13.0, [close MySQL's root](#closing-root-on-an-existing-install)
 - Consider using external secret management solutions (Vault, SOPS, etc.) for highly sensitive data
 
 ## Customization

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Security
+
+- **The bundled MySQL's root signs in from its own pod only, on a new install.** It used to sign in
+  from any host with the app's database password. It now has a password of its own, generated once
+  into the `<release>-keys` Secret, or given in `applications.mysql.rootPassword` or
+  `containers.mysql.existingRootSecret`. With Argo CD or Flux, set one of the two on a new install.
+- **An existing install keeps its root as it is**, and the app goes on working: MySQL reads these
+  settings on an empty data directory only. Close it by hand with the steps in
+  [Closing root on an existing install](README.md#closing-root-on-an-existing-install).
+
 ## 7.13.0
 
 AnsibleForms 7.13.0.

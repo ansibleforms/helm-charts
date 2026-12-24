@@ -240,6 +240,16 @@ Running playbooks
   runner of type RTE added under Connections > Runners.
 {{- end }}
 
+{{- $dbUser := include "ansibleforms.dbUser" . }}
+{{- if and $dbUser (ne $dbUser "root") (eq (include "ansibleforms.mysql.rootFrom" .) "app") }}
+
+MySQL's root
+
+  Its password is the app's own, DB_PASSWORD. If a chart up to 7.13.0 made this database, root also
+  signs in with it from any host. To close it, follow "Closing root on an existing install" in the
+  chart's README: https://github.com/ansibleforms/helm-charts/tree/main/charts/ansibleforms#closing-root-on-an-existing-install
+{{- end }}
+
 Checking it works
 
   helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}

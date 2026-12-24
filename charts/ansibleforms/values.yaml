@@ -292,6 +292,16 @@ applications:
     # than guess: set root to keep a 6.x release as it is, ansibleforms on a new install.
     # -- Database user. Empty keeps the user the Secret holds, or "ansibleforms" on a new install with the bundled MySQL. Required under helm template, Argo CD or Flux.
     user: ""
+    # Root of the bundled MySQL signs in from inside its pod only. Left empty, a new install
+    # generates its password into the <release>-keys Secret and keeps it across upgrades. An
+    # existing install keeps what it has, a root that signs in from any host with the app's
+    # password, until you close it by hand: see the README's MySQL's root.
+    #
+    # Under helm template, and so Argo CD and Flux, the chart cannot read a generated one
+    # back, so root gets the database password: set one here, or in
+    # containers.mysql.existingRootSecret. MySQL takes it on its first start only.
+    # -- Root password of the bundled MySQL. Empty generates one on a new install, which needs a cluster to read (not under helm template, Argo CD or Flux). Ignored with containers.mysql.existingRootSecret, or while the user is root.
+    rootPassword: ""
     # Defaults to the bundled service on "mysql":3306. Point these at your own
     # server when mysql.enabled is false.
     # host: "mysql"
@@ -402,6 +412,12 @@ containers:
     # Upgrading the bundled MySQL). Running another image? Set it here before upgrading.
     # -- MySQL image.
     image: mysql:9.7
+    # A Secret you manage yourself that holds root's password, instead of
+    # applications.mysql.rootPassword. MySQL takes it on its first start only.
+    # -- Existing Secret holding the MySQL root password. Empty uses the <release>-keys Secret. Ignored while the app connects as root.
+    existingRootSecret: ''
+    # -- Key of the password in existingRootSecret.
+    existingRootSecretKey: MYSQL_ROOT_PASSWORD
     # -- MySQL image pull policy.
     imagePullPolicy: IfNotPresent
     # -- MySQL container resources.
