@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`helm test` with `BASE_URL`** asks for the front page under it. It asked for `/`, which the app
+  answers with a redirect, so the test failed on an app that works.
+
 ## 7.13.0
 
 AnsibleForms 7.13.0.

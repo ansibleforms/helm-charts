@@ -1150,7 +1150,10 @@ jobs:
           helm install existing-secret . \
             --namespace existing-secret \
             --values ../../tests/values/existing-secret-values.yaml \
+            --set applications.server.env.BASE_URL=/ansibleforms \
             --wait --timeout 12m
+          # Under a BASE_URL here, so the test pod is seen asking for the page where it is
+          helm test existing-secret --namespace existing-secret --logs
           # The chart must not have created one of its own alongside it.
           if kubectl -n existing-secret get secret existing-secret-secrets >/dev/null 2>&1; then
             echo "::error::The chart generated a Secret even though existingSecret was set."
