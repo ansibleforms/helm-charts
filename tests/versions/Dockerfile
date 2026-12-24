@@ -19,5 +19,5 @@ FROM kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc
 FROM ghcr.io/yannh/kubeconform:v0.8.0 AS kubeconform
 FROM calico/node:v3.33.1 AS calico
 FROM quay.io/helmpack/chart-testing:v3.15.0 AS chart-testing
-FROM alpine/helm:3.16.2 AS helm
+FROM alpine/helm:4.3.3 AS helm
 FROM jnorwood/helm-docs:v1.14.2 AS helm-docs
