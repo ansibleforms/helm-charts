@@ -118,6 +118,15 @@ jobs:
           }
           echo "Placeholder credentials are refused, with a message pointing at the fix."
 
+      # ingress-nginx refuses a request over 1 MB without this annotation, so any larger file
+      # upload would fail behind the chart's default Ingress.
+      - name: The default Ingress lets large uploads through
+        run: |
+          helm template uploads . --values ci/default-values.yaml \
+            --show-only templates/server-ingress.yaml \
+            | grep -q 'nginx.ingress.kubernetes.io/proxy-body-size: "10g"' || {
+            echo "::error::The default Ingress has no proxy-body-size."; exit 1; }
+
       # Two ways of configuring the security contexts that cannot work, and that
       # fail at runtime in ways nobody would connect back to a values file: one
       # leaves the pod in Init:CreateContainerConfigError while helm reports the
