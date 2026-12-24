@@ -106,7 +106,7 @@ applications:
       ADMIN_USERNAME: admin
       ADMIN_PASSWORD: MyAppPassword1!!
   mysql:
-    user: root
+    user: ansibleforms # root to keep a release from chart 6.x as it is
     password: MyDbPassword1!!
 
 storages:
@@ -485,7 +485,8 @@ its own. The chart generates it once into the `<release>-keys` Secret, also with
 `secrets.existingSecret`, and keeps it across upgrades. In the pod it is in `MYSQL_ROOT_PASSWORD`:
 
 ```bash
-kubectl -n <namespace> exec -it deploy/<release>-mysql -- sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"'
+kubectl -n <namespace> exec -it deploy/<release>-mysql -- \
+  sh -c 'mysql -h 127.0.0.1 --protocol=TCP -uroot -p"$MYSQL_ROOT_PASSWORD"'
 ```
 
 To choose it, set `applications.mysql.rootPassword`, or `containers.mysql.existingRootSecret` to a
@@ -520,16 +521,17 @@ there and the app goes on working. To close it, take a backup, then:
    ```
 
    Set `applications.mysql.user: ansibleforms` (and `DB_USER` in your Secret, with
-   `secrets.existingSecret`), upgrade the release, and check that you can sign in to the app and that
-   step 1 now says `ansibleforms`.
+   `secrets.existingSecret`, then `kubectl rollout restart` the server), upgrade the release, and check
+   that you can sign in to the app and that step 1 now says `ansibleforms`.
 
-3. Open MySQL as root again. Check that the list has a root for `localhost`, then give that one its own
-   password and remove the other:
+3. Open MySQL as root again. The list shows a root for `%` and one for `localhost`. Make the first one
+   sign in from inside the pod only, then give both a password of their own:
 
    ```sql
    SELECT user, host FROM mysql.user WHERE user = 'root';
-   ALTER USER 'root'@'localhost' IDENTIFIED BY '<new root password>';
-   DROP USER 'root'@'%';
+   RENAME USER 'root'@'%' TO 'root'@'127.0.0.1';
+   ALTER USER 'root'@'localhost' IDENTIFIED BY '<new root password>',
+     'root'@'127.0.0.1' IDENTIFIED BY '<new root password>';
    ```
 
 4. Set `applications.mysql.rootPassword` to the new password (or `containers.mysql.existingRootSecret`)
@@ -1008,12 +1010,15 @@ Changing it does not restart the pod by itself. A ConfigMap update is picked up
 on the next restart, so roll the Deployment yourself or put a checksum in
 `containers.mysql.podAnnotations` and let Helm do it.
 
-To see what MySQL runs with, sign in as root inside its pod. Leave `-h` out: root signs in
-through the pod's socket, and `-h 127.0.0.1` is refused (see [MySQL's root](#6d-mysqls-root)):
+One consequence worth knowing about if you ever open a shell in the MySQL pod:
+because the image's own `my.cnf` is replaced, the socket path the `mysql` client
+looks for and the one the server opens do not necessarily agree, and which way
+it falls depends on the image underneath. Connect over TCP and it is the same
+every time, which is how AnsibleForms connects and how the probes check:
 
 ```bash
 kubectl exec deploy/<mysql deployment> -- \
-  sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SHOW VARIABLES LIKE \"innodb_buffer_pool_size\";"'
+  sh -c 'mysql -h 127.0.0.1 --protocol=TCP -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SHOW DATABASES;"'
 ```
 
 ### Health checks
@@ -1426,7 +1431,7 @@ applications:
 applications:
   mysql:
     password: <ENTER_PASSWORD_HERE>
-    user: root
+    user: ansibleforms
     # host: "mysql"   -> Setup custom mysql
     # port: "3306"    -> Setup custom mysql port
 ```

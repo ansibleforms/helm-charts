@@ -118,9 +118,11 @@ spec:
             {{- /*
               A user of its own, with rights on the AnsibleForms schema only : the
               image creates it with the schema on the first boot. Root signs in from
-              localhost only, for the server's own administration : without
-              MYSQL_ROOT_HOST the image also makes a root for any host. It reads all of
-              this on an empty data directory only, so an existing one keeps its users.
+              inside the pod only, for the server's own administration. The image always
+              makes one for localhost, which is the socket, and one for MYSQL_ROOT_HOST,
+              any host when it is left out : 127.0.0.1 is TCP inside the pod, which MySQL
+              does not take for localhost. It reads all of this on an empty data directory
+              only, so an existing one keeps its users.
             */}}
             {{- $rootHostSet := false }}
             {{- range $e := $mysql.extraEnv }}
@@ -128,7 +130,7 @@ spec:
             {{- end }}
             {{- if not $rootHostSet }}
             - name: MYSQL_ROOT_HOST
-              value: localhost
+              value: 127.0.0.1
             {{- end }}
             - name: MYSQL_DATABASE
               value: AnsibleForms
