@@ -14,6 +14,9 @@
   `/` it did nothing.
 - **`helm test` with `BASE_URL`** asks for the front page under it. It asked for `/`, which the app
   answers with a redirect, so the test failed on an app that works.
+- **The steps for [upgrading from 6.x](#upgrading-from-6x)** fit the default runner, a pod per job:
+  `ANSIBLE_PATH` stays under `applications.server.env`, and what the playbooks read elsewhere goes in
+  `containers.rte.podPerJob.mounts`. They also cover the images and the bundled MySQL.
 
 ## 7.13.0
 
@@ -325,7 +328,7 @@ AnsibleForms 7.
   it every user shared the controller's address, and the per-address sign-in limits of 7
   (`LOGIN_MAX_FAILURES_PER_IP`, `AUTH_RATE_LIMIT`) held back everybody at once. A
   `TRUST_PROXY` under `applications.server.env` wins.
-- **`applications.rte.env`** for what the RTE reads rather than the app, such as `ANSIBLE_PATH`.
+- **`applications.rte.env`** for what the RTE reads rather than the app, such as `PROCESS_MAX_BUFFER`.
 - **`ACCESS_TOKEN_SECRET` is set**, generated once into the `<release>-keys` Secret and kept
   across upgrades, so a pod restart no longer signs everybody out. Set
   `applications.server.env.ACCESS_TOKEN_SECRET`, or an entry in `containers.server.extraEnv`,
@@ -346,17 +349,19 @@ AnsibleForms 7.
 3. If you mount the base configuration from a ConfigMap, rename its key to `config.yaml`
    and point `forms.configMap.key` at it (or take the new defaults). Move the forms into
    the ConfigMap behind `forms.extraFormsConfigMap`.
-4. Move `ANSIBLE_PATH` and `PROCESS_MAX_BUFFER`, if `applications.server.env` sets them, to
-   `applications.rte.env`: the RTE reads them now. If your playbooks need collections or
-   Python libraries the RTE image lacks, build your own on `ansibleforms-rte-full` or
-   `ansibleforms-rte-core` (see the app's [examples/rte](https://github.com/ansibleforms/ansibleforms/tree/main/examples/rte)) and set
-   `containers.rte.image`.
-5. Move the mounts your playbooks read, such as an `ansible.cfg`, roles, collections or a
-   custom CA, from `containers.server.extraVolumeMounts` to `containers.rte.extraVolumeMounts`:
-   the playbooks run in the RTE container now. `extraVolumes` stays where it is, the pod
-   shares it. Keep a CA mount on the server too when the app itself needs it (LDAP, AWX, git repositories).
-6. With `NODE_EXTRA_CA_CERTS` under `applications.server.env`, set it under
-   `applications.rte.env` as well, pointing at the CA mounted in the RTE container.
+4. Leave `ANSIBLE_PATH` under `applications.server.env`: the app takes the playbooks from there and
+   sends them to the runner. Move `PROCESS_MAX_BUFFER`, if you set it, to `applications.rte.env`.
+5. Each job runs in a pod of its own (`containers.rte.podPerJob`, since 7.9.0), which has the
+   playbook's folder and what its image holds, nothing else. For collections or Python libraries the
+   RTE image lacks, build your own on `ansibleforms-rte-full` or `ansibleforms-rte-core` (see the
+   [examples](https://github.com/ansibleforms/rte/tree/main/examples)) and set `containers.rte.image`.
+   For files your playbooks read elsewhere, such as an `ansible.cfg`, roles, the SSH key or a custom
+   CA, list each path in `containers.rte.podPerJob.mounts`. A path on the app's volume needs only
+   that; one of `containers.server.extraVolumes` also needs its mount in `containers.rte.extraVolumeMounts`. See
+   [A pod per job](README.md#a-pod-per-job).
+6. Leave `NODE_EXTRA_CA_CERTS`, and the mount of its CA, on the server: the app itself needs them
+   (LDAP, AWX, git repositories). The variable does not reach the jobs: a playbook that needs the CA
+   takes it from its image or from a mount of step 5.
 7. Launch validation is on: `LAUNCH_VALIDATION` defaults to `enforce` (6.5: `off`). A launch
    through the REST API must also send `rawFormData`, the raw field values, as the browser
    does. Set `LAUNCH_VALIDATION: log` under `applications.server.env` first to see in
@@ -371,8 +376,16 @@ AnsibleForms 7.
    Set `applications.server.env.ACCESS_TOKEN_SECRET` and `applications.rte.token` (or
    `containers.rte.existingTokenSecret`) too, which the chart cannot generate there.
    `helm upgrade` needs none of this.
-10. Upgrade the chart. On its first start 7 migrates the database, and the `rte` runner
+10. Remove the images your values file names, or move them to this chart's: with
+    `containers.server.image` still on `6.5.x`, the old app starts again after the upgrade.
+11. The bundled MySQL goes from 8.4 to 9.7. Do the steps of
+    [Upgrading the bundled MySQL](README.md#upgrading-the-bundled-mysql) while it still runs 8.4.
+12. Upgrade the chart. On its first start 7 migrates the database, and the `rte` runner
     appears as the default under Connections > Runners.
+
+With `containers.rte.podPerJob.enabled: false` the jobs run in the RTE container instead, on the
+app's volume. Then set `ANSIBLE_PATH` under `applications.rte.env` as well, mount what the playbooks
+read with `containers.rte.extraVolumeMounts` alone, and leave `podPerJob.mounts` out.
 
 To stay on 6, pin the chart: `--version "~6"`.
 

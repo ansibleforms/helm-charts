@@ -349,9 +349,11 @@ applications:
     # it there: set it, or use containers.rte.existingTokenSecret.
     # -- RTE token, 16 characters or more. Empty generates one, which needs a cluster to read (not under helm template, Argo CD or Flux). Ignored with containers.rte.existingTokenSecret.
     token: ''
-    # Settings that belong to the RTE now rather than to the app, such as ANSIBLE_PATH and
-    # PROCESS_MAX_BUFFER. Move them here from applications.server.env.
-    # -- Environment variables for the RTE (ANSIBLE_PATH, PROCESS_MAX_BUFFER, NODE_EXTRA_CA_CERTS and so on).
+    # Settings that belong to the RTE rather than to the app, such as PROCESS_MAX_BUFFER. The
+    # Go Runner hands its jobs' pods only LOG_LEVEL, PROCESS_MAX_BUFFER, MASK_EXTRAVARS_REGEX,
+    # TZ and PYTHONPATH. ANSIBLE_PATH stays under applications.server.env: the app sends the
+    # playbooks. With containers.rte.podPerJob.enabled false, set it here as well.
+    # -- Environment variables for the RTE (PROCESS_MAX_BUFFER, TZ, LOG_LEVEL and so on). ANSIBLE_PATH only with containers.rte.podPerJob off.
     env: {}
 
 # ==============================================================================
