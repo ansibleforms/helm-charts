@@ -5,5 +5,5 @@ name: traefik-version
 version: 0.0.0
 dependencies:
   - name: traefik
-    version: 41.7.1
+    version: 43.3.1
     repository: https://traefik.github.io/charts
