@@ -969,6 +969,49 @@ jobs:
               sys.exit("::error::MySQL probes are wrong.")
           PY
 
+      # What a render without a cluster (Argo CD, Flux) gives MySQL's root: never a password
+      # that differs between two renders, closed to other hosts unless the app is root, and
+      # the password given in values or in a Secret of the user's.
+      - name: MySQL's root password comes from where it should
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import subprocess, sys, yaml
+
+          def root(*extra):
+              out = subprocess.run(
+                  ["helm", "template", "root", ".", "--values", "ci/default-values.yaml", *extra],
+                  capture_output=True, text=True, check=True).stdout
+              docs = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(out) if d}
+              env = docs["Deployment", "root-mysql"]["spec"]["template"]["spec"]["containers"][0]["env"]
+              ref = next(e for e in env if e["name"] == "MYSQL_ROOT_PASSWORD")["valueFrom"]["secretKeyRef"]
+              hosts = [e.get("value") for e in env if e["name"] == "MYSQL_ROOT_HOST"]
+              kept = "MYSQL_ROOT_PASSWORD" in docs["Secret", "root-keys"]["data"]
+              return ref["name"], ref["key"], hosts, kept
+
+          given = "applications.mysql.rootPassword=ci-not-a-real-root-password"
+          own = "containers.mysql.existingRootSecret=mine"
+          as_root = "applications.mysql.user=root"
+          app = ("root-secrets", "DB_PASSWORD")
+          cases = [
+              ([], (*app, ["127.0.0.1"], False)),
+              ([given], ("root-keys", "MYSQL_ROOT_PASSWORD", ["127.0.0.1"], True)),
+              ([own], ("mine", "MYSQL_ROOT_PASSWORD", ["127.0.0.1"], False)),
+              ([own, given], ("mine", "MYSQL_ROOT_PASSWORD", ["127.0.0.1"], False)),
+              ([as_root], (*app, [], False)),
+              ([as_root, given, own], (*app, [], False)),
+          ]
+          failures = []
+          for sets, wanted in cases:
+              got = root(*[a for s in sets for a in ("--set", s)])
+              if got != wanted:
+                  failures.append(f"{sets}: {got}, not {wanted}")
+          if failures:
+              print("\n".join(failures))
+              sys.exit("::error::MySQL's root password does not come from where it should.")
+          print(f"Checked {len(cases)} ways to give MySQL's root its password.")
+          PY
+
       # The checksums have to react to the right thing and to nothing else. Too
       # sensitive and every upgrade churns the pods for no reason; not sensitive
       # enough and a configuration change never reaches the container, which is
@@ -1568,6 +1611,9 @@ jobs:
           token="$(read_keys RTE_TOKEN)"
           [ "${#session}" = "64" ] && [ "${#token}" = "32" ] || {
             echo "::error::Generated ACCESS_TOKEN_SECRET is ${#session} and RTE_TOKEN ${#token} characters, not 64 and 32."; exit 1; }
+          root="$(read_keys MYSQL_ROOT_PASSWORD)"
+          [ "${#root}" = "32" ] && [ "$root" != "$(read_key DB_PASSWORD)" ] || {
+            echo "::error::MySQL's root has no password of its own (${#root} characters)."; exit 1; }
 
           before="$enc"
           pod_before="$(kubectl -n generated get pods -o name | sort | tr '\n' ' ')"
@@ -1589,6 +1635,8 @@ jobs:
             echo "::error::The upgrades did not keep the database user the Secret held."; exit 1; }
           [ "$(read_keys ACCESS_TOKEN_SECRET)" = "$session" ] && [ "$(read_keys RTE_TOKEN)" = "$token" ] || {
             echo "::error::A generated key moved across an upgrade: the app and the RTE would drift apart."; exit 1; }
+          [ "$(read_keys MYSQL_ROOT_PASSWORD)" = "$root" ] || {
+            echo "::error::MySQL's root password moved across an upgrade: the pod no longer knows the real one."; exit 1; }
           [ "$(kubectl -n generated get pods -o name | sort | tr '\n' ' ')" = "$pod_before" ] || {
             echo "::error::Generation recycled the pods on an upgrade that changed nothing."; exit 1; }
           echo "Stable across two upgrades, and nothing was recycled."
@@ -1614,6 +1662,10 @@ jobs:
             echo "::error::MySQL never answered: $1 ($(tail -1 /tmp/sql.err))"
             return 1
           }
+          # Root from inside the pod only: a root for any host makes the app's limited user pointless
+          hosts="$(sql "SELECT host FROM mysql.user WHERE user = \"root\" ORDER BY host" | tr '\n' ' ')"
+          [ "$hosts" = "127.0.0.1 localhost " ] || {
+            echo "::error::A new install lets root sign in from: $hosts"; exit 1; }
           volumes_before="$(volumes)"
           sql "CREATE TABLE AnsibleForms.ci_kept (v varchar(8)); INSERT INTO AnsibleForms.ci_kept VALUES (\"kept\")"
           helm uninstall generated --namespace generated --wait
@@ -1872,6 +1924,13 @@ jobs:
           kubectl -n "$NS" run curl-upgrade --rm -i --restart=Never --image="$curl_image" --quiet -- \
             curl -sf -o /dev/null "http://${svc}.${NS}.svc.cluster.local/" || {
             echo "::error::The application does not answer after the upgrade."; exit 1; }
+
+          # The app of this release connects as root, from another pod: that root has to stay
+          hosts="$(kubectl -n "$NS" exec "$MYSQL" -- sh -c \
+            'mysql -h 127.0.0.1 --protocol=TCP -uroot -p"$MYSQL_ROOT_PASSWORD" -N -e "SELECT host FROM mysql.user WHERE user = \"root\""' \
+            2>/dev/null | tr -d '\r')"
+          grep -qx '%' <<<"$hosts" || {
+            echo "::error::The upgrade took away the root the app connects as. Root signs in from: $hosts"; exit 1; }
 
           echo "Data and storage survived the upgrade from $PREV to $HERE, and the app answers."
 

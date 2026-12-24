@@ -114,6 +114,38 @@
 {{- end -}}
 
 {{- /*
+  Where the bundled MySQL's root password comes from, which is also what
+  MYSQL_ROOT_PASSWORD holds in its pod:
+
+  secret  containers.mysql.existingRootSecret
+  keys    MYSQL_ROOT_PASSWORD in <release>-keys: given in values, or generated once
+  app     DB_PASSWORD, the app's own
+  ""      no bundled MySQL
+
+  The image sets root's password only on an empty data directory, so the variable has to
+  keep saying what that directory was made with: whoever signs in from inside the pod reads
+  it. An install made by an earlier chart has DB_PASSWORD there. It is recognised by its PVC
+  without a password recorded in <release>-keys, two objects that are kept and deleted
+  together (keepOnUninstall). It is DB_PASSWORD too while the app connects as root.
+
+  Without a cluster to read (helm template, and so Argo CD and Flux) a new install and an
+  old one look the same, so nothing is generated: DB_PASSWORD unless one is given. Refusing
+  to render instead would stop the sync of every release that works today.
+*/}}
+{{- define "ansibleforms.mysql.rootFrom" -}}
+{{- $mysql := dig "mysql" (dict) (.Values.containers | default dict) | default dict -}}
+{{- if or (ne (include "ansibleforms.app.enabled" .) "true") (not (dig "enabled" true (.Values.mysql | default dict))) -}}
+{{- else if has (include "ansibleforms.dbUser" .) (list "" "root") -}}app
+{{- else if $mysql.existingRootSecret -}}secret
+{{- else if dig "mysql" "rootPassword" "" (.Values.applications | default dict) -}}keys
+{{- else if dig "data" "MYSQL_ROOT_PASSWORD" "" (lookup "v1" "Secret" .Release.Namespace (include "ansibleforms.keysSecretName" .) | default dict) -}}keys
+{{- else if not (lookup "v1" "Namespace" "" "kube-system") -}}app
+{{- else if lookup "v1" "PersistentVolumeClaim" .Release.Namespace (include "ansibleforms.mysql.pvcName" .) -}}app
+{{- else -}}keys
+{{- end -}}
+{{- end -}}
+
+{{- /*
   Labels shared by everything the chart creates, commonLabels included. They go
   on the metadata of every object and on the pod template, but never on a
   selector: a Deployment selector is immutable, so a label added there could
@@ -379,6 +411,11 @@ app.kubernetes.io/component: database
 {{- $_ := set $out "checksum/secret" (include "ansibleforms.secretChecksum" $root) -}}
 {{- if .withMyCnf -}}
 {{- $_ := set $out "checksum/my-cnf" (include (print $root.Template.BasePath "/mysql-configmap-my-cnf.yaml") $root | sha256sum) -}}
+{{- /* Only with a root password in values, so a release without one keeps its pod template */ -}}
+{{- $rootPassword := toString (dig "mysql" "rootPassword" "" ($root.Values.applications | default dict) | default "") -}}
+{{- if and $rootPassword (eq (include "ansibleforms.mysql.rootFrom" $root) "keys") -}}
+{{- $_ := set $out "checksum/mysql-root" ($rootPassword | sha256sum) -}}
+{{- end -}}
 {{- end -}}
 {{- /* The keys and the chart's seed, as the values declare them: read once, at pod start */ -}}
 {{- if .withForms -}}

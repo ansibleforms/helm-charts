@@ -14,6 +14,7 @@ values.yaml itself and in the [README](README.md).
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | applications.mysql.password | string | `"<ENTER_PASSWORD_HERE>"` | Database password. Leave out with secrets.existingSecret or secrets.generate. |
+| applications.mysql.rootPassword | string | `""` | Root password of the bundled MySQL. Empty generates one on a new install, which needs a cluster to read (not under helm template, Argo CD or Flux). Ignored with containers.mysql.existingRootSecret, or while the user is root. |
 | applications.mysql.user | string | `""` | Database user. Empty keeps the user the Secret holds, or "ansibleforms" on a new install with the bundled MySQL. Required under helm template, Argo CD or Flux. |
 | applications.rte.env | object | `{}` | Environment variables for the RTE (PROCESS_MAX_BUFFER, TZ, LOG_LEVEL and so on). ANSIBLE_PATH only with containers.rte.podPerJob off. |
 | applications.rte.token | string | `""` | RTE token, 16 characters or more. Empty generates one, which needs a cluster to read (not under helm template, Argo CD or Flux). Ignored with containers.rte.existingTokenSecret. |
@@ -53,6 +54,8 @@ values.yaml itself and in the [README](README.md).
 | commonAnnotations | object | `{}` | Annotations added to every object and both pods. |
 | commonLabels | object | `{}` | Labels added to every object and both pods (never to a selector). |
 | containers.mysql.affinity | object | `{}` | MySQL pod affinity. |
+| containers.mysql.existingRootSecret | string | `""` | Existing Secret holding the MySQL root password. Empty uses the <release>-keys Secret. Ignored while the app connects as root. |
+| containers.mysql.existingRootSecretKey | string | `"MYSQL_ROOT_PASSWORD"` | Key of the password in existingRootSecret. |
 | containers.mysql.extraEnv | list | `[]` | Extra env entries for the MySQL container. |
 | containers.mysql.extraEnvFrom | list | `[]` | ConfigMaps or Secrets injected as environment into the MySQL container. |
 | containers.mysql.extraVolumeMounts | list | `[]` | Extra volume mounts in the MySQL container. |
