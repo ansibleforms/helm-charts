@@ -118,6 +118,15 @@ jobs:
           }
           echo "Placeholder credentials are refused, with a message pointing at the fix."
 
+      # ingress-nginx refuses a request over 1 MB without this annotation, so any larger file
+      # upload would fail behind the chart's default Ingress.
+      - name: The default Ingress lets large uploads through
+        run: |
+          helm template uploads . --values ci/default-values.yaml \
+            --show-only templates/server-ingress.yaml \
+            | grep -q 'nginx.ingress.kubernetes.io/proxy-body-size: "10g"' || {
+            echo "::error::The default Ingress has no proxy-body-size."; exit 1; }
+
       # Two ways of configuring the security contexts that cannot work, and that
       # fail at runtime in ways nobody would connect back to a values file: one
       # leaves the pod in Init:CreateContainerConfigError while helm reports the
@@ -782,6 +791,25 @@ jobs:
             echo "::endgroup::"
           done
 
+      # The app serves everything under BASE_URL, so a controller that rewrites the path sends
+      # every request of a subpath to /, which the app redirects to the subpath again.
+      - name: The Ingress leaves a subpath as it is
+        run: |
+          set -euo pipefail
+          out="$(helm template subpath . --values ci/default-values.yaml \
+            --set ingress.path=/ansibleforms --set applications.server.env.BASE_URL=/ansibleforms \
+            --show-only templates/server-ingress.yaml)"
+          grep -q 'path: /ansibleforms$' <<<"$out" || {
+            echo "::error::The Ingress does not have the path given."; exit 1; }
+          if grep -q rewrite-target <<<"$out"; then
+            echo "::error::The Ingress rewrites the path by default: a subpath ends in a redirect loop."; exit 1
+          fi
+          # Values files written for a chart that had the annotation remove it with null
+          helm template subpath . --values ci/default-values.yaml \
+            --set-json 'ingress.annotations={"nginx.ingress.kubernetes.io/rewrite-target":null}' \
+            --show-only templates/server-ingress.yaml | grep -q 'ssl-redirect: "true"' || {
+            echo "::error::A null rewrite-target no longer renders."; exit 1; }
+
       # Scheduling is pass-through: whatever goes into the values file has to
       # come out in the pod spec, unchanged and in the right place. kubeconform
       # already rejects a block indented into the wrong parent, since the stray
@@ -1150,7 +1178,10 @@ jobs:
           helm install existing-secret . \
             --namespace existing-secret \
             --values ../../tests/values/existing-secret-values.yaml \
+            --set applications.server.env.BASE_URL=/ansibleforms \
             --wait --timeout 12m
+          # Under a BASE_URL here, so the test pod is seen asking for the page where it is
+          helm test existing-secret --namespace existing-secret --logs
           # The chart must not have created one of its own alongside it.
           if kubectl -n existing-secret get secret existing-secret-secrets >/dev/null 2>&1; then
             echo "::error::The chart generated a Secret even though existingSecret was set."

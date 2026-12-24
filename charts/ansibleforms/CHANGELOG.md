@@ -4,6 +4,16 @@
 
 ### Fixed
 
+- **Uploads above 1 MB behind ingress-nginx:** the Ingress has the annotation
+  `nginx.ingress.kubernetes.io/proxy-body-size: 10g` by default, the app's own limit for a file. Without
+  it ingress-nginx refused every request over 1 MB. A `proxy-body-size` in `ingress.extraAnnotations`
+  wins. See [Uploads behind the ingress](README.md#10-uploads-behind-the-ingress).
+- **The app under a subpath behind ingress-nginx:** the Ingress no longer has the annotation
+  `nginx.ingress.kubernetes.io/rewrite-target: /` by default. With `ingress.path` and `BASE_URL` set
+  to a subpath it sent every request to the app as `/`, which ended in a redirect loop. With the path
+  `/` it did nothing.
+- **`helm test` with `BASE_URL`** asks for the front page under it. It asked for `/`, which the app
+  answers with a redirect, so the test failed on an app that works.
 - **The steps for [upgrading from 6.x](#upgrading-from-6x)** fit the default runner, a pod per job:
   `ANSIBLE_PATH` stays under `applications.server.env`, and what the playbooks read elsewhere goes in
   `containers.rte.podPerJob.mounts`. They also cover the images and the bundled MySQL.
