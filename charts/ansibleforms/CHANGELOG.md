@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- **The app under a subpath behind ingress-nginx:** the Ingress no longer has the annotation
+  `nginx.ingress.kubernetes.io/rewrite-target: /` by default. With `ingress.path` and `BASE_URL` set
+  to a subpath it sent every request to the app as `/`, which ended in a redirect loop. With the path
+  `/` it did nothing.
+
 ## 7.13.0
 
 AnsibleForms 7.13.0.

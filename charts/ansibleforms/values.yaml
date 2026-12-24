@@ -1112,7 +1112,6 @@ secrets:
 ingress:
   # -- Annotations on the Ingress.
   annotations:
-    nginx.ingress.kubernetes.io/rewrite-target: /
     nginx.ingress.kubernetes.io/ssl-redirect: 'true'
   # -- IngressClass name.
   className: nginx
@@ -1126,7 +1125,9 @@ ingress:
   extraPaths: []
   # -- Hostname the Ingress answers on.
   hostname: <YOUR INGRESS URL>
-  # -- Path of the Ingress rule.
+  # The app serves everything under BASE_URL (applications.server.env), so under a subpath set
+  # both to it, and leave the path as it is on the way: no rewrite in the controller.
+  # -- Path of the Ingress rule. Under a subpath, the same as BASE_URL.
   path: /
   # -- pathType of the Ingress rule.
   pathType: Prefix

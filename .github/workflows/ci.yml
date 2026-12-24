@@ -782,6 +782,25 @@ jobs:
             echo "::endgroup::"
           done
 
+      # The app serves everything under BASE_URL, so a controller that rewrites the path sends
+      # every request of a subpath to /, which the app redirects to the subpath again.
+      - name: The Ingress leaves a subpath as it is
+        run: |
+          set -euo pipefail
+          out="$(helm template subpath . --values ci/default-values.yaml \
+            --set ingress.path=/ansibleforms --set applications.server.env.BASE_URL=/ansibleforms \
+            --show-only templates/server-ingress.yaml)"
+          grep -q 'path: /ansibleforms$' <<<"$out" || {
+            echo "::error::The Ingress does not have the path given."; exit 1; }
+          if grep -q rewrite-target <<<"$out"; then
+            echo "::error::The Ingress rewrites the path by default: a subpath ends in a redirect loop."; exit 1
+          fi
+          # Values files written for a chart that had the annotation remove it with null
+          helm template subpath . --values ci/default-values.yaml \
+            --set-json 'ingress.annotations={"nginx.ingress.kubernetes.io/rewrite-target":null}' \
+            --show-only templates/server-ingress.yaml | grep -q 'ssl-redirect: "true"' || {
+            echo "::error::A null rewrite-target no longer renders."; exit 1; }
+
       # Scheduling is pass-through: whatever goes into the values file has to
       # come out in the pod spec, unchanged and in the right place. kubeconform
       # already rejects a block indented into the wrong parent, since the stray
