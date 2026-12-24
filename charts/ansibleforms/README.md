@@ -608,7 +608,7 @@ applications:
   rte:
     token: ""                 # empty: generated once into <release>-keys and kept
     env:
-      ANSIBLE_PATH: /app/dist/persistent/playbooks
+      PROCESS_MAX_BUFFER: 104857600   # ANSIBLE_PATH stays under applications.server.env
 containers:
   rte:
     enabled: true
