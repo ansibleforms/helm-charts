@@ -359,9 +359,11 @@ applications:
     # it there: set it, or use containers.rte.existingTokenSecret.
     # -- RTE token, 16 characters or more. Empty generates one, which needs a cluster to read (not under helm template, Argo CD or Flux). Ignored with containers.rte.existingTokenSecret.
     token: ''
-    # Settings that belong to the RTE now rather than to the app, such as ANSIBLE_PATH and
-    # PROCESS_MAX_BUFFER. Move them here from applications.server.env.
-    # -- Environment variables for the RTE (ANSIBLE_PATH, PROCESS_MAX_BUFFER, NODE_EXTRA_CA_CERTS and so on).
+    # Settings that belong to the RTE rather than to the app, such as PROCESS_MAX_BUFFER. The
+    # Go Runner hands its jobs' pods only LOG_LEVEL, PROCESS_MAX_BUFFER, MASK_EXTRAVARS_REGEX,
+    # TZ and PYTHONPATH. ANSIBLE_PATH stays under applications.server.env: the app sends the
+    # playbooks. With containers.rte.podPerJob.enabled false, set it here as well.
+    # -- Environment variables for the RTE (PROCESS_MAX_BUFFER, TZ, LOG_LEVEL and so on). ANSIBLE_PATH only with containers.rte.podPerJob off.
     env: {}
 
 # ==============================================================================
@@ -1128,8 +1130,10 @@ secrets:
 ingress:
   # -- Annotations on the Ingress.
   annotations:
-    nginx.ingress.kubernetes.io/rewrite-target: /
     nginx.ingress.kubernetes.io/ssl-redirect: 'true'
+    # ingress-nginx refuses a request over 1 MB unless told otherwise. This is the app's own
+    # limit for an uploaded file (UPLOAD_MAX_GB, 10 by default): raise both together.
+    nginx.ingress.kubernetes.io/proxy-body-size: 10g
   # -- IngressClass name.
   className: nginx
   # -- Create an Ingress. With a ClusterIP Service it also sets TRUST_PROXY=1 unless applications.server.env sets it.
@@ -1142,7 +1146,9 @@ ingress:
   extraPaths: []
   # -- Hostname the Ingress answers on.
   hostname: <YOUR INGRESS URL>
-  # -- Path of the Ingress rule.
+  # The app serves everything under BASE_URL (applications.server.env), so under a subpath set
+  # both to it, and leave the path as it is on the way: no rewrite in the controller.
+  # -- Path of the Ingress rule. Under a subpath, the same as BASE_URL.
   path: /
   # -- pathType of the Ingress rule.
   pathType: Prefix

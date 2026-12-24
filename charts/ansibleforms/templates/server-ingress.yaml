@@ -20,7 +20,10 @@ metadata:
   {{- with $ann }}
   annotations:
     {{- range $key, $value := . }}
+    {{- /* null removes an annotation, also one that is no longer a default of the chart */}}
+    {{- if not (kindIs "invalid" $value) }}
     {{ $key }}: {{ $value | quote }}
+    {{- end }}
     {{- end }}
   {{- end }}
 spec:

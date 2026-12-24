@@ -16,7 +16,7 @@ values.yaml itself and in the [README](README.md).
 | applications.mysql.password | string | `"<ENTER_PASSWORD_HERE>"` | Database password. Leave out with secrets.existingSecret or secrets.generate. |
 | applications.mysql.rootPassword | string | `""` | Root password of the bundled MySQL. Empty generates one on a new install, which needs a cluster to read (not under helm template, Argo CD or Flux). Ignored with containers.mysql.existingRootSecret, or while the user is root. |
 | applications.mysql.user | string | `""` | Database user. Empty keeps the user the Secret holds, or "ansibleforms" on a new install with the bundled MySQL. Required under helm template, Argo CD or Flux. |
-| applications.rte.env | object | `{}` | Environment variables for the RTE (ANSIBLE_PATH, PROCESS_MAX_BUFFER, NODE_EXTRA_CA_CERTS and so on). |
+| applications.rte.env | object | `{}` | Environment variables for the RTE (PROCESS_MAX_BUFFER, TZ, LOG_LEVEL and so on). ANSIBLE_PATH only with containers.rte.podPerJob off. |
 | applications.rte.token | string | `""` | RTE token, 16 characters or more. Empty generates one, which needs a cluster to read (not under helm template, Argo CD or Flux). Ignored with containers.rte.existingTokenSecret. |
 | applications.server.env | object | `{"ADMIN_PASSWORD":"<ENTER_PASSWORD_HERE>","ADMIN_USERNAME":"admin","ALLOW_ENV_EDIT":0,"ENCRYPTION_SECRET":"<ENTER_SECRET_HERE>","HTTPS":0}` | Environment variables for AnsibleForms. Any application setting can be added here. |
 | applications.server.env.ADMIN_PASSWORD | string | `"<ENTER_PASSWORD_HERE>"` | Password of the local admin user created on first start. |
@@ -138,14 +138,14 @@ values.yaml itself and in the [README](README.md).
 | forms.extraFormsConfigMap.name | string | `""` | Name of the ConfigMap holding the form files. |
 | fullnameOverride | string | `""` | Replaces the release name as the prefix of every resource name. |
 | imagePullSecrets | list | `[]` | Pull secrets for both images; they must already exist in the namespace. |
-| ingress.annotations | object | `{"nginx.ingress.kubernetes.io/rewrite-target":"/","nginx.ingress.kubernetes.io/ssl-redirect":"true"}` | Annotations on the Ingress. |
+| ingress.annotations | object | `{"nginx.ingress.kubernetes.io/proxy-body-size":"10g","nginx.ingress.kubernetes.io/ssl-redirect":"true"}` | Annotations on the Ingress. |
 | ingress.className | string | `"nginx"` | IngressClass name. |
 | ingress.enabled | bool | `true` | Create an Ingress. With a ClusterIP Service it also sets TRUST_PROXY=1 unless applications.server.env sets it. |
 | ingress.extraAnnotations | object | `{}` | Extra annotations on the Ingress, merged with ingress.annotations. |
 | ingress.extraHosts | list | `[]` | Additional hostnames. |
 | ingress.extraPaths | list | `[]` | Additional paths. |
 | ingress.hostname | string | `"<YOUR INGRESS URL>"` | Hostname the Ingress answers on. |
-| ingress.path | string | `"/"` | Path of the Ingress rule. |
+| ingress.path | string | `"/"` | Path of the Ingress rule. Under a subpath, the same as BASE_URL. |
 | ingress.pathType | string | `"Prefix"` | pathType of the Ingress rule. |
 | ingress.tls.enabled | bool | `true` | Enable TLS on the Ingress. |
 | keepOnUninstall | bool | `true` | Annotate the PVCs and generated Secrets helm.sh/resource-policy: keep, so helm uninstall leaves them. |
