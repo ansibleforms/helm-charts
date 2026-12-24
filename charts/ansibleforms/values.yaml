@@ -1029,7 +1029,7 @@ tests:
   # -- Render the helm test pod.
   enabled: true
   # -- Image of the helm test pod.
-  image: curlimages/curl:8.10.1
+  image: curlimages/curl:8.24.0
   # The uid the image already runs as. Change it with the image.
   # -- UID the test pod runs as; change it with the image.
   runAsUser: 100
