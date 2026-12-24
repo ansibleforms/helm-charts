@@ -1113,6 +1113,9 @@ ingress:
   # -- Annotations on the Ingress.
   annotations:
     nginx.ingress.kubernetes.io/ssl-redirect: 'true'
+    # ingress-nginx refuses a request over 1 MB unless told otherwise. This is the app's own
+    # limit for an uploaded file (UPLOAD_MAX_GB, 10 by default): raise both together.
+    nginx.ingress.kubernetes.io/proxy-body-size: 10g
   # -- IngressClass name.
   className: nginx
   # -- Create an Ingress. With a ClusterIP Service it also sets TRUST_PROXY=1 unless applications.server.env sets it.
