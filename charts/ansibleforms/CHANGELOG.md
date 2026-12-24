@@ -12,6 +12,8 @@
   `nginx.ingress.kubernetes.io/rewrite-target: /` by default. With `ingress.path` and `BASE_URL` set
   to a subpath it sent every request to the app as `/`, which ended in a redirect loop. With the path
   `/` it did nothing.
+- **`helm test` with `BASE_URL`** asks for the front page under it. It asked for `/`, which the app
+  answers with a redirect, so the test failed on an app that works.
 
 ## 7.13.0
 

@@ -4,7 +4,8 @@
 {{- if dig "enabled" true $tests }}
 {{- $scheme := lower (include "ansibleforms.server.scheme" .) }}
 {{- $host := printf "%s.%s.svc.cluster.local" (include "ansibleforms.server.fullname" .) .Release.Namespace }}
-{{- $url := printf "%s://%s:%s/" $scheme $host (include "ansibleforms.server.port" .) }}
+{{- /* Under BASE_URL, as the probes: with one set the app answers / with a redirect to it */}}
+{{- $url := printf "%s://%s:%s%s/" $scheme $host (include "ansibleforms.server.port" .) (include "ansibleforms.server.basePath" .) }}
 apiVersion: v1
 kind: Pod
 metadata:
