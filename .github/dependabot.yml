@@ -8,11 +8,11 @@ version: 2
 # so a breaking action fails there before it merges. Updates are never grouped : every
 # action gets its own pull request, so each one can be reviewed and reverted on its own.
 #
-# The images of values.yaml that are not AnsibleForms' own (MySQL and the test pod's curl) are
-# proposed too, but such a pull request is a reminder, not ready to merge : CI refuses it until
-# the changelog has its Unreleased entry, and VALUES.md, the images of Chart.yaml and the
-# templates' and tests' own copies move with it. MySQL stays on an LTS line : Dependabot cannot
-# tell one from an innovation release. AnsibleForms' images move with its releases.
+# The image of the chart's test pod in values.yaml is proposed too. Its other copies and the
+# changelog's entry are added to the pull request by the Updates workflow of
+# ansibleforms/ansibleforms, once a day : CI fails until then. That workflow also proposes MySQL's
+# next LTS release, which Dependabot cannot tell from a short-lived one. AnsibleForms' own images
+# move with its releases.
 
 updates:
   - package-ecosystem: github-actions
@@ -54,3 +54,4 @@ updates:
       include: scope
     ignore:
       - dependency-name: 'ansibleforms/*'
+      - dependency-name: 'mysql'
