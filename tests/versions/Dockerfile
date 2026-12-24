@@ -20,4 +20,4 @@ FROM ghcr.io/yannh/kubeconform:v0.8.0 AS kubeconform
 FROM calico/node:v3.33.1 AS calico
 FROM quay.io/helmpack/chart-testing:v3.15.0 AS chart-testing
 FROM alpine/helm:4.3.3 AS helm
-FROM jnorwood/helm-docs:v1.14.2 AS helm-docs
+FROM jnorwood/helm-docs:v1.16.1 AS helm-docs
