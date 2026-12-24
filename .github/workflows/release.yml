@@ -55,9 +55,14 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
+      - name: The helm version
+        id: helm
+        working-directory: .
+        run: echo "version=v$(sed -n 's#^FROM alpine/helm:\(.*\) AS helm$#\1#p' tests/versions/Dockerfile)" >> "$GITHUB_OUTPUT"
+
       - uses: azure/setup-helm@v5
         with:
-          version: v3.16.2
+          version: ${{ steps.helm.outputs.version }}
 
       - name: Read chart version
         id: chart

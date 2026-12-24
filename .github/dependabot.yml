@@ -8,9 +8,11 @@ version: 2
 # so a breaking action fails there before it merges. Updates are never grouped : every
 # action gets its own pull request, so each one can be reviewed and reverted on its own.
 #
-# The images in values.yaml are not watched. CI refuses a change to values.yaml without an
-# Unreleased changelog entry, which Dependabot cannot write, so every image pull request would
-# fail by design. Image bumps go out with a chart release instead.
+# The images of values.yaml that are not AnsibleForms' own (MySQL and the test pod's curl) are
+# proposed too, but such a pull request is a reminder, not ready to merge : CI refuses it until
+# the changelog has its Unreleased entry, and VALUES.md, the images of Chart.yaml and the
+# templates' and tests' own copies move with it. MySQL stays on an LTS line : Dependabot cannot
+# tell one from an innovation release. AnsibleForms' images move with its releases.
 
 updates:
   - package-ecosystem: github-actions
@@ -22,7 +24,7 @@ updates:
       prefix: ci
 
 
-  # The Kubernetes (kind node image), kubeconform and Calico versions CI tests against,
+  # The Kubernetes (kind node image), helm, helm-docs, kubeconform and Calico versions CI uses,
   # pinned as FROM lines in tests/versions/Dockerfile.
   - package-ecosystem: docker
     open-pull-requests-limit: 100
@@ -31,3 +33,24 @@ updates:
       interval: weekly
     commit-message:
       prefix: ci
+
+  # The Traefik chart the ingress job installs
+  - package-ecosystem: helm
+    open-pull-requests-limit: 100
+    directory: /tests/versions/traefik
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+
+  # The chart's own images
+  - package-ecosystem: docker
+    open-pull-requests-limit: 100
+    directory: /charts/ansibleforms
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    ignore:
+      - dependency-name: 'ansibleforms/*'

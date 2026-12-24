@@ -11,9 +11,6 @@ on:
 permissions:
   contents: read
 
-env:
-  HELM_DOCS_VERSION: "1.14.2"
-
 # The chart lives in charts/ansibleforms. Every run step starts there, so ".", ci/,
 # Chart.yaml, values.yaml and files/ all mean the chart, exactly as they did when it sat
 # at the root. The fixtures the repository keeps beside it are under ../../tests/. The two
@@ -34,9 +31,14 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: The helm version
+        id: helm
+        working-directory: .
+        run: echo "version=v$(sed -n 's#^FROM alpine/helm:\(.*\) AS helm$#\1#p' tests/versions/Dockerfile)" >> "$GITHUB_OUTPUT"
+
       - uses: azure/setup-helm@v5
         with:
-          version: v3.16.2
+          version: ${{ steps.helm.outputs.version }}
 
       - name: yamllint
         working-directory: .
@@ -53,7 +55,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/r" -w /r \
-            "jnorwood/helm-docs:v${HELM_DOCS_VERSION}" \
+            "$(sed -n 's#^FROM \(.*\) AS helm-docs$#\1#p' tests/versions/Dockerfile)" \
             --chart-search-root charts --template-files VALUES.md.gotmpl \
             --output-file VALUES.md --ignore-non-descriptions
           git diff --exit-code -- charts/*/VALUES.md || {
@@ -1082,9 +1084,14 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: The helm version
+        id: helm
+        working-directory: .
+        run: echo "version=v$(sed -n 's#^FROM alpine/helm:\(.*\) AS helm$#\1#p' tests/versions/Dockerfile)" >> "$GITHUB_OUTPUT"
+
       - uses: azure/setup-helm@v5
         with:
-          version: v3.16.2
+          version: ${{ steps.helm.outputs.version }}
 
 
       # The Kubernetes, kubeconform and Calico versions live in tests/versions/Dockerfile,
@@ -1698,9 +1705,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: The helm version
+        id: helm
+        working-directory: .
+        run: echo "version=v$(sed -n 's#^FROM alpine/helm:\(.*\) AS helm$#\1#p' tests/versions/Dockerfile)" >> "$GITHUB_OUTPUT"
+
       - uses: azure/setup-helm@v5
         with:
-          version: v3.16.2
+          version: ${{ steps.helm.outputs.version }}
 
       # The Kubernetes, kubeconform and Calico versions live in tests/versions/Dockerfile,
       # where Dependabot can bump them. kind and kubectl come with helm/kind-action, pinned
@@ -1731,6 +1743,8 @@ jobs:
       - name: Install the published chart, put data in it, then upgrade to this one
         run: |
           set -euo pipefail
+          # the image of the chart's own test pod
+          curl_image="$(sed -n 's#^  image: \(curlimages/curl:.*\)#\1#p' values.yaml)"
 
           NS=upgrade
           helm repo add ansibleforms https://ansibleforms.com/helm-charts/ >/dev/null
@@ -1824,7 +1838,7 @@ jobs:
 
           # And it still works afterwards, not merely survives
           svc="$(kubectl -n "$NS" get svc -l app.kubernetes.io/component=server -o jsonpath='{.items[0].metadata.name}')"
-          kubectl -n "$NS" run curl-upgrade --rm -i --restart=Never --image=curlimages/curl:8.10.1 --quiet -- \
+          kubectl -n "$NS" run curl-upgrade --rm -i --restart=Never --image="$curl_image" --quiet -- \
             curl -sf -o /dev/null "http://${svc}.${NS}.svc.cluster.local/" || {
             echo "::error::The application does not answer after the upgrade."; exit 1; }
 
@@ -1893,7 +1907,7 @@ jobs:
           [ "$row" = "written-before-the-upgrade" ] || {
             echo "::error::The row is gone after the rollback. Got: '$row'"; exit 1; }
 
-          kubectl -n "$NS" run curl-rollback --rm -i --restart=Never --image=curlimages/curl:8.10.1 --quiet -- \
+          kubectl -n "$NS" run curl-rollback --rm -i --restart=Never --image="$curl_image" --quiet -- \
             curl -sf -o /dev/null "http://${svc}.${NS}.svc.cluster.local/" || {
             echo "::error::The application does not answer after the rollback."; exit 1; }
 
@@ -1923,9 +1937,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: The helm version
+        id: helm
+        working-directory: .
+        run: echo "version=v$(sed -n 's#^FROM alpine/helm:\(.*\) AS helm$#\1#p' tests/versions/Dockerfile)" >> "$GITHUB_OUTPUT"
+
       - uses: azure/setup-helm@v5
         with:
-          version: v3.16.2
+          version: ${{ steps.helm.outputs.version }}
 
       # The Kubernetes, kubeconform and Calico versions live in tests/versions/Dockerfile,
       # where Dependabot can bump them. kind and kubectl come with helm/kind-action, pinned
@@ -1953,7 +1972,7 @@ jobs:
         with:
           node_image: ${{ steps.versions.outputs.kind_node }}
 
-      # Traefik, from its official chart pinned to an exact release. ingress-nginx
+      # Traefik, from its official chart (tests/versions/traefik). ingress-nginx
       # is retired upstream, and Traefik is what the chart is run behind in
       # practice. ClusterIP and a port-forward rather than the kind specific
       # hostPort deployment, so this needs nothing special from the cluster; a
@@ -1961,13 +1980,12 @@ jobs:
       # never hands out. The chart installs the CRDs, ServersTransport among
       # them, and a default IngressClass named traefik.
       - name: Install Traefik
-        env:
-          TRAEFIK_CHART_VERSION: 41.7.1
         run: |
           set -euo pipefail
+          version="$(awk '/^ +version:/ {print $2}' ../../tests/versions/traefik/Chart.yaml)"
           helm repo add traefik https://traefik.github.io/charts
           helm repo update
-          helm install traefik traefik/traefik --version "$TRAEFIK_CHART_VERSION" \
+          helm install traefik traefik/traefik --version "$version" \
             --namespace traefik --create-namespace \
             --set service.spec.type=ClusterIP \
             --wait --timeout 8m
@@ -2060,9 +2078,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: The helm version
+        id: helm
+        working-directory: .
+        run: echo "version=v$(sed -n 's#^FROM alpine/helm:\(.*\) AS helm$#\1#p' tests/versions/Dockerfile)" >> "$GITHUB_OUTPUT"
+
       - uses: azure/setup-helm@v5
         with:
-          version: v3.16.2
+          version: ${{ steps.helm.outputs.version }}
 
       # The Kubernetes, kubeconform and Calico versions live in tests/versions/Dockerfile,
       # where Dependabot can bump them. kind and kubectl come with helm/kind-action, pinned
@@ -2101,6 +2124,8 @@ jobs:
       - name: A pod with no business reaching MySQL must not reach it
         run: |
           set -euo pipefail
+          # the image of the chart's own test pod
+          curl_image="$(sed -n 's#^  image: \(curlimages/curl:.*\)#\1#p' values.yaml)"
           kubectl create namespace np
           helm install np . --namespace np --values ci/no-ingress-values.yaml \
             --wait --timeout 12m
@@ -2111,9 +2136,9 @@ jobs:
           # closed port, which is how the false pass got in.
           probe() {
             kubectl -n np run "$1" --rm -i --restart=Never --quiet \
-              --image=curlimages/curl:8.10.1 --overrides="$2" 2>/dev/null | grep RESULT
+              --image="$curl_image" --overrides="$2" 2>/dev/null | grep RESULT
           }
-          plain='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":100,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"probe","image":"curlimages/curl:8.10.1","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"command":["sh","-c","out=$(curl -s --max-time 8 --connect-timeout 8 telnet://np-mysql:3306 </dev/null 2>/dev/null || true); [ -n \"$out\" ] && echo \"RESULT reached ${#out}\" || echo RESULT blocked"]}]}}'
+          plain='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":100,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"probe","image":"'"$curl_image"'","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}},"command":["sh","-c","out=$(curl -s --max-time 8 --connect-timeout 8 telnet://np-mysql:3306 </dev/null 2>/dev/null || true); [ -n \"$out\" ] && echo \"RESULT reached ${#out}\" || echo RESULT blocked"]}]}}'
 
           echo "::group::without a policy, anything in the namespace can reach the database"
           before="$(probe baseline "$plain")"
