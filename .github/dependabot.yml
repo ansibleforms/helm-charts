@@ -13,13 +13,16 @@ version: 2
 # ansibleforms/ansibleforms, once a day : CI fails until then. That workflow also proposes MySQL's
 # next LTS release, which Dependabot cannot tell from a short-lived one. AnsibleForms' own images
 # move with its releases.
+#
+# Every entry is checked every day at 05:00 UTC, weekends included (`daily` leaves them out).
 
 updates:
   - package-ecosystem: github-actions
     open-pull-requests-limit: 100
     directory: /
     schedule:
-      interval: weekly
+      interval: cron
+      cronjob: '0 5 * * *'
     commit-message:
       prefix: ci
 
@@ -30,7 +33,8 @@ updates:
     open-pull-requests-limit: 100
     directory: /tests/versions
     schedule:
-      interval: weekly
+      interval: cron
+      cronjob: '0 5 * * *'
     commit-message:
       prefix: ci
 
@@ -39,7 +43,8 @@ updates:
     open-pull-requests-limit: 100
     directory: /tests/versions/traefik
     schedule:
-      interval: weekly
+      interval: cron
+      cronjob: '0 5 * * *'
     commit-message:
       prefix: ci
 
@@ -48,7 +53,8 @@ updates:
     open-pull-requests-limit: 100
     directory: /charts/ansibleforms
     schedule:
-      interval: weekly
+      interval: cron
+      cronjob: '0 5 * * *'
     commit-message:
       prefix: build
       include: scope
