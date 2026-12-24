@@ -180,7 +180,7 @@ values.yaml itself and in the [README](README.md).
 | storages.server.static.volumeName | string | `""` | Name of that PersistentVolume. |
 | tests.affinity | object | `{}` | Test pod affinity. |
 | tests.enabled | bool | `true` | Render the helm test pod. |
-| tests.image | string | `"curlimages/curl:8.10.1"` | Image of the helm test pod. |
+| tests.image | string | `"curlimages/curl:8.24.0"` | Image of the helm test pod. |
 | tests.imagePullSecrets | list | `[]` | Pull secrets for the test image. |
 | tests.nodeSelector | object | `{}` | Test pod nodeSelector. |
 | tests.runAsGroup | int | `100` | GID the test pod runs as. |

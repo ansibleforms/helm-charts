@@ -53,4 +53,4 @@ annotations:
     - name: mysql
       image: mysql:9.7
     - name: helm-test
-      image: curlimages/curl:8.10.1
+      image: curlimages/curl:8.24.0

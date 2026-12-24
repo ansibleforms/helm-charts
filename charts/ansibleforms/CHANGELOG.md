@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **The test pod's image is `curlimages/curl:8.24.0`** (`tests.image`).
+
 ## 7.12.0
 
 AnsibleForms 7.12.0.
