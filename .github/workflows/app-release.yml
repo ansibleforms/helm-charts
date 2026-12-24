@@ -37,9 +37,6 @@ concurrency:
   group: follow-app-release
   cancel-in-progress: false
 
-env:
-  HELM_DOCS_VERSION: "1.14.2"
-
 jobs:
   follow:
     name: Open the version bump
@@ -210,7 +207,7 @@ jobs:
         if: steps.target.outputs.base != '' && steps.bump.outputs.skip == 'false'
         run: |
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/r" -w /r \
-            "jnorwood/helm-docs:v${HELM_DOCS_VERSION}" \
+            "$(sed -n 's#^FROM \(.*\) AS helm-docs$#\1#p' tests/versions/Dockerfile)" \
             --chart-search-root charts --template-files VALUES.md.gotmpl \
             --output-file VALUES.md --ignore-non-descriptions
 

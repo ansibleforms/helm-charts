@@ -1,0 +1,9 @@
+# The Traefik chart the ingress job of CI installs, kept here so Dependabot can bump it: its
+# helm ecosystem reads a chart's dependencies. Never installed itself.
+apiVersion: v2
+name: traefik-version
+version: 0.0.0
+dependencies:
+  - name: traefik
+    version: 41.7.1
+    repository: https://traefik.github.io/charts
