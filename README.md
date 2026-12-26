@@ -28,14 +28,20 @@ helm show values ansibleforms/ansibleforms > my_values.yaml
 Or install from the OCI registry: `oci://ghcr.io/ansibleforms/charts/ansibleforms`. The [chart's README](charts/ansibleforms/README.md)
 covers storage, ingress, credentials and upgrades, and [VALUES.md](charts/ansibleforms/VALUES.md) lists every value with its default.
 
-## Versions
+## The AnsibleForms ecosystem
 
-Each chart version installs the AnsibleForms release of the same number: chart 7.0.0 deploys AnsibleForms 7.0.0.
+The repositories that make up AnsibleForms:
 
-| Charts | Status |
-|---|---|
-| 7.x, from `main` | Released with every AnsibleForms 7 release |
-| 6.0.0 to 6.5.5 | Final: published and installable, no further 6.x releases |
+| Repository | Description |
+| ---------- | ----------- |
+| [controller](https://github.com/ansibleforms/ansibleforms) | The Controller: self-service forms, Designer, REST API and jobs |
+| [installer](https://github.com/ansibleforms/installer) | Installs or upgrades a Controller, Runner or Builder in one command |
+| [docker](https://github.com/ansibleforms/docker) | Docker Compose setup for the Controller, with MySQL and samples |
+| [helm-charts](https://github.com/ansibleforms/helm-charts) | Helm chart for the Controller and its database on Kubernetes |
+| [runner](https://github.com/ansibleforms/runner) | The Runner: runs the Controller's playbooks and workflows in containers |
+| [builder](https://github.com/ansibleforms/builder) | The Builder: builds the Ansible execution environments |
+| [rte](https://github.com/ansibleforms/rte) | Ready-made Ansible execution environments (RTE): base, core and full |
+| [website](https://github.com/ansibleforms/website) | Source of the documentation at ansibleforms.com |
 
 ## Contributing
 
